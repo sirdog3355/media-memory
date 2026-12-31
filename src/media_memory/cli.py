@@ -14,15 +14,16 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich import box
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
 
-from media_memory import __version__, dates
+from media_memory import __version__, dates, metadata
 from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType, Position, Status, advance, move_to
-from media_memory.store import Entry, Note, Store, default_path, normalize
+from media_memory.store import Entry, EntryGroup, Note, Store, default_path, normalize
 
 
 class Group(TyperGroup):
@@ -44,6 +45,10 @@ app = typer.Typer(
 )
 note_app = typer.Typer(help="Write, read, edit and delete notes.", no_args_is_help=True)
 app.add_typer(note_app, name="note")
+group_app = typer.Typer(
+    help="Group titles of any type, such as the books in a series.", no_args_is_help=True
+)
+app.add_typer(group_app, name="group")
 
 Title = Annotated[
     str, typer.Argument(help="Any part of the title. 'book:dune' looks at books only.")
@@ -55,6 +60,17 @@ Chapter = Annotated[str | None, typer.Option("--chapter", "-c", help="Manga and 
 Issue = Annotated[str | None, typer.Option("--issue", "-i", help="Comics.")]
 Page = Annotated[str | None, typer.Option("--page", "-p", help="Books.")]
 Time = Annotated[str | None, typer.Option("--time", help="Movies, as 1:12 or 1:12:30.")]
+Creator = Annotated[
+    str | None, typer.Option("--creator", help="Who made it, such as the author or director.")
+]
+Released = Annotated[
+    str | None,
+    typer.Option("--released", help="When it came out, as 1965-08-01, 1965-08 or 1965."),
+]
+ForeignTitle = Annotated[
+    str | None, typer.Option("--foreign-title", help="Its title in another language.")
+]
+Isbn = Annotated[str | None, typer.Option("--isbn", help="Books, manga and comics.")]
 Day = "Such as 2026-12-29, yesterday or '2 days ago'."
 Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask first.")]
 
@@ -66,15 +82,25 @@ def console() -> Console:
     return Console(highlight=False)
 
 
-def print_table(entries: list[Entry]) -> None:
-    table = Table(box=None, padding=(0, 2, 0, 0), pad_edge=False, header_style="bold")
+def print_table(entries: list[Entry], numbered: bool = False) -> None:
+    # A line under the headings. Rich uses plain dashes where the terminal is not UTF-8.
+    table = Table(
+        box=box.SIMPLE_HEAD,
+        show_edge=False,
+        padding=(0, 1, 0, 0),
+        pad_edge=False,
+        header_style="bold",
+    )
+    if numbered:
+        table.add_column("#", no_wrap=True, justify="right")
     for heading in ("Type", "Title", "Where", "Status", "Last interaction"):
         # In a narrow terminal only titles and positions wrap, without losing any letters.
         wraps = heading in ("Title", "Where")
         table.add_column(heading, no_wrap=not wraps, overflow="fold" if wraps else "ellipsis")
-    for entry in entries:
+    for number, entry in enumerate(entries, 1):
         # Text, not str, so that brackets in a title are not read as styling.
         table.add_row(
+            *([str(number)] if numbered else []),
             Text(entry.type.label),
             Text(entry.title, style="bold"),
             Text(entry.where),
@@ -95,7 +121,25 @@ def print_note(note: Note) -> None:
     console().print(Text(note.text))
 
 
-def print_entry(entry: Entry, notes: list[Note]) -> None:
+def print_group(group: EntryGroup) -> None:
+    console().print(Text.assemble((group.name, "bold"), " · ", count_titles(group)))
+    if group.entries:
+        print_table(group.entries, numbered=group.ordered)
+
+
+def count_titles(group: EntryGroup) -> str:
+    count = len(group.entries)
+    return f"{count} title{'' if count == 1 else 's'}"
+
+
+def number_in(group: EntryGroup, entry: Entry) -> int | None:
+    """The entry's place in the group, counting from 1, if the group has an order."""
+    if not group.ordered:
+        return None
+    return [item.id for item in group.entries].index(entry.id) + 1
+
+
+def print_entry(entry: Entry, notes: list[Note], groups: list[EntryGroup]) -> None:
     out = console()
     details = f" · {entry.type.label} · {entry.status.capitalize()}"
     out.print(Text.assemble((entry.title, "bold"), details))
@@ -104,6 +148,12 @@ def print_entry(entry: Entry, notes: list[Note]) -> None:
     if entry.status is not Status.DONE or has_position:
         out.print(Text(entry.where))
     out.print(Text(f"Last interaction on {dates.describe(entry.last_interaction)}"))
+    for line in metadata.describe(entry.metadata):
+        out.print(Text(line))
+    for group in groups:
+        number = number_in(group, entry)
+        place = f"Number {number} of {len(group.entries)} in " if number else "In "
+        out.print(Text(f"{place}{group.name}"))
     if notes:
         out.print("\n[bold]Notes[/bold]")
         for note in notes:
@@ -189,12 +239,19 @@ def add(
     day: Annotated[
         str | None, typer.Option("--date", help=f"The day of your last interaction. {Day}")
     ] = None,
+    creator: Creator = None,
+    released: Released = None,
+    foreign_title: ForeignTitle = None,
+    isbn: Isbn = None,
 ) -> None:
     """Add a title, and where you are in it if you have started."""
     position = move_to(media_type, {}, fields(season, episode, volume, chapter, issue, page, time))
     status = status or (Status.ACTIVE if position else Status.PLANNED)
     when = None if day is None else dates.parse(day)
-    entry = ctx.obj.add(title, media_type, status, position, when)
+    details = metadata.change(
+        media_type, {}, metadata_fields(creator, released, foreign_title, isbn)
+    )
+    entry = ctx.obj.add(title, media_type, status, position, when, details)
     parts = [entry.where]
     if when:
         parts.append(dates.describe(entry.last_interaction))
@@ -251,6 +308,39 @@ def fields(season, episode, volume, chapter, issue, page, time) -> dict[str, str
     }
 
 
+def metadata_fields(creator, released, foreign_title, isbn) -> dict[str, str | None]:
+    return {
+        "creator": creator,
+        "released": released,
+        "foreign_title": foreign_title,
+        "isbn": isbn,
+    }
+
+
+@app.command()
+def meta(
+    ctx: typer.Context,
+    title: Title,
+    creator: Creator = None,
+    released: Released = None,
+    foreign_title: ForeignTitle = None,
+    isbn: Isbn = None,
+) -> None:
+    """Show or change who made a title, when it came out and so on.
+
+    Give an option empty text to clear it, such as --creator "".
+    """
+    entry = ctx.obj.find(title)
+    changes = metadata_fields(creator, released, foreign_title, isbn)
+    if any(value is not None for value in changes.values()):
+        details = metadata.change(entry.type, entry.metadata, changes)
+        entry = ctx.obj.set_metadata(entry, details)
+    out = console()
+    out.print(Text(entry.title, style="bold"))
+    for line in metadata.describe(entry.metadata) or ["No metadata."]:
+        out.print(Text(line))
+
+
 @app.command()
 def status(ctx: typer.Context, title: Title, new_status: Annotated[Status, typer.Argument()]):
     """Mark a title as planned, active, paused, done or dropped."""
@@ -290,9 +380,9 @@ def date(ctx: typer.Context, title: Title, day: Annotated[str, typer.Argument(he
 
 @app.command()
 def show(ctx: typer.Context, title: Title) -> None:
-    """Show one title with its notes."""
+    """Show one title with its groups and notes."""
     entry = ctx.obj.find(title)
-    print_entry(entry, ctx.obj.notes(entry))
+    print_entry(entry, ctx.obj.notes(entry), ctx.obj.groups(entry))
 
 
 class SortOrder(StrEnum):
@@ -342,7 +432,7 @@ def list_(
 
 @app.command()
 def search(ctx: typer.Context, text: str) -> None:
-    """Search titles and notes."""
+    """Search titles, foreign titles, creators and notes."""
     entries = ctx.obj.search(text)
     if not entries:
         raise MediaMemoryError(f"Nothing matches '{text}'.")
@@ -390,7 +480,7 @@ class ExportFormat(StrEnum):
 def export(
     ctx: typer.Context,
     export_format: Annotated[
-        ExportFormat, typer.Option("--format", "-f", help="CSV leaves out notes.")
+        ExportFormat, typer.Option("--format", "-f", help="CSV leaves out notes and groups.")
     ] = ExportFormat.JSON,
     output: Annotated[Path | None, typer.Option("--output", "-o", help="File to write.")] = None,
 ) -> None:
@@ -402,12 +492,13 @@ def export(
             "status": entry.status.value,
             "where": entry.where,
             "last_interaction": entry.last_interaction,
+            **{field: entry.metadata.get(field) for field in metadata.FIELDS},
         }
         for entry in ctx.obj.entries()
     ]
     if export_format is ExportFormat.CSV:
         buffer = io.StringIO()
-        names = ["title", "type", "status", "where", "last_interaction"]
+        names = ["title", "type", "status", "where", "last_interaction", *metadata.FIELDS]
         writer = csv.DictWriter(buffer, names, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
@@ -415,6 +506,10 @@ def export(
     else:
         for row, entry in zip(rows, ctx.obj.entries(), strict=True):
             row["position"] = entry.position
+            row["groups"] = [
+                {"name": group.name, "number": number_in(group, entry)}
+                for group in ctx.obj.groups(entry)
+            ]
             row["notes"] = [
                 {
                     "text": note.text,
@@ -475,3 +570,104 @@ def note_delete(ctx: typer.Context, number: NoteId, yes: Yes = False) -> None:
         typer.confirm("Delete this note?", abort=True)
     ctx.obj.delete_note(note)
     typer.echo(f"Deleted note #{number}.")
+
+
+# Groups
+
+GroupName = Annotated[
+    str, typer.Argument(metavar="GROUP", help="Any part of the group's name.", show_default=False)
+]
+TitleList = Annotated[
+    list[str],
+    typer.Argument(metavar="TITLES...", help="Any part of each title, separated by spaces."),
+]
+OptionalTitles = Annotated[
+    list[str] | None,
+    typer.Argument(metavar="[TITLES]...", help="Any part of each title, separated by spaces."),
+]
+
+
+def find_all(store: Store, titles: list[str], group: EntryGroup | None = None) -> list[Entry]:
+    """Find several entries, looking only inside the group if there is one."""
+    entries: list[Entry] = []
+    for title in titles:
+        entry = store.find(title, group)
+        if any(entry.id == other.id for other in entries):
+            raise MediaMemoryError(f"'{title}' means {entry.title}, which is already named.")
+        entries.append(entry)
+    return entries
+
+
+@group_app.command("create")
+def group_create(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="The group's full name.")],
+    titles: OptionalTitles = None,
+) -> None:
+    """Make a group, with titles in it if you name any."""
+    print_group(ctx.obj.create_group(name, find_all(ctx.obj, titles or [])))
+
+
+@group_app.command("add")
+def group_add(ctx: typer.Context, name: GroupName, titles: TitleList) -> None:
+    """Put titles in a group. A title can be in several."""
+    group = ctx.obj.find_group(name)
+    print_group(ctx.obj.add_to_group(group, find_all(ctx.obj, titles)))
+
+
+@group_app.command("remove")
+def group_remove(ctx: typer.Context, name: GroupName, titles: TitleList) -> None:
+    """Take titles out of a group, without deleting them."""
+    group = ctx.obj.find_group(name)
+    print_group(ctx.obj.remove_from_group(group, find_all(ctx.obj, titles, group)))
+
+
+@group_app.command("order")
+def group_order(
+    ctx: typer.Context,
+    name: GroupName,
+    titles: OptionalTitles = None,
+    clear: Annotated[bool, typer.Option("--clear", help="Go back to having no order.")] = False,
+) -> None:
+    """Set the order of a group. Titles you leave out follow the ones you name."""
+    if clear == bool(titles):
+        raise MediaMemoryError("Name the titles in order, or use --clear to remove the order.")
+    group = ctx.obj.find_group(name)
+    if clear:
+        print_group(ctx.obj.clear_group_order(group))
+    else:
+        print_group(ctx.obj.order_group(group, find_all(ctx.obj, titles, group)))
+
+
+@group_app.command("show")
+def group_show(ctx: typer.Context, name: GroupName) -> None:
+    """Show the titles in a group."""
+    print_group(ctx.obj.find_group(name))
+
+
+@group_app.command("list")
+def group_list(ctx: typer.Context) -> None:
+    """List your groups."""
+    groups = ctx.obj.groups()
+    if not groups:
+        typer.echo("No groups yet. Use 'mm group create' to make one.")
+    for group in groups:
+        console().print(Text.assemble((group.name, "bold"), " · ", count_titles(group)))
+
+
+@group_app.command("rename")
+def group_rename(
+    ctx: typer.Context, name: GroupName, new_name: Annotated[str, typer.Argument()]
+) -> None:
+    """Change a group's name."""
+    print_group(ctx.obj.rename_group(ctx.obj.find_group(name), new_name))
+
+
+@group_app.command("delete")
+def group_delete(ctx: typer.Context, name: GroupName, yes: Yes = False) -> None:
+    """Delete a group. The titles in it stay."""
+    group = ctx.obj.find_group(name)
+    if not yes:
+        typer.confirm(f"Delete the group {group.name}? Its titles stay.", abort=True)
+    ctx.obj.delete_group(group)
+    typer.echo(f"Deleted the group {group.name}.")

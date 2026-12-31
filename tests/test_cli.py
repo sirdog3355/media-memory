@@ -1,11 +1,13 @@
 import json
 import sqlite3
 import sys
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
-from media_memory import dates
+from media_memory import dates, store
 from media_memory.cli import app, editor_environment
 
 
@@ -77,8 +79,17 @@ def test_list_keeps_each_title_on_one_line(mm, monkeypatch):
     mm("add", "Modern Family", "-t", "tv", "-s", "5", "-e", "12")
     mm("date", "modern", "24 days ago")
     lines = mm("list").splitlines()
-    assert len(lines) == 3
-    assert "Season 5, Episode 12" in lines[2] and lines[2].rstrip().endswith("(24 days ago)")
+    assert len(lines) == 4
+    assert "Season 5, Episode 12" in lines[3] and lines[3].rstrip().endswith("(24 days ago)")
+
+
+def test_line_between_headings_and_entries(mm):
+    mm("add", "Severance", "-t", "tv", "-e", "1")
+    mm("group", "create", "Favorites", "severance")
+    for args in ((), ("list",), ("search", "sev"), ("group", "show", "favorites")):
+        headings, line, entry = mm(*args).splitlines()[-3:]
+        assert headings.startswith("Type") and "Severance" in entry
+        assert set(line) == {"─"} and len(line) == len(headings)
 
 
 def test_narrow_list_wraps_titles_but_not_dates(mm, monkeypatch):
@@ -111,7 +122,7 @@ def test_list_order(mm):
         mm("add", title, "-t", "movie")
 
     def order(*args):
-        return [line.split()[1] for line in mm(*args).splitlines()[1:]]
+        return [line.split()[1] for line in mm(*args).splitlines()[2:]]
 
     by_title = ["Alien", "dune", "Élite", "Fargo", "Zodiac"]
     recent = ["Alien", "Fargo", "dune", "Élite", "Zodiac"]
@@ -131,7 +142,7 @@ def test_list_order_by_type_status_and_date_added(mm):
     mm("next", "severance")
 
     def order(sort):
-        return [line.split()[1] for line in mm("list", "--sort", sort).splitlines()[1:]]
+        return [line.split()[1] for line in mm("list", "--sort", sort).splitlines()[2:]]
 
     assert order("type") == ["Fargo", "Severance", "Alien", "Berserk", "Dune"]
     assert order("status") == ["Berserk", "Severance", "Fargo", "Alien", "Dune"]
@@ -286,9 +297,257 @@ def test_export(mm, tmp_path):
     assert '"Chapter 14, Page 212"' in target.read_text()
 
 
+def test_metadata(mm):
+    mm("add", "Dune", "-t", "book", "--creator", "Frank  Herbert", "--released", "1965-8")
+    mm("add", "Your Name", "-t", "movie")
+    before = mm("show", "your name")
+    shown = mm("show", "dune")
+    assert "\nBy Frank Herbert · Released August 1965\n" in shown
+    assert "ISBN" not in shown
+
+    mm("meta", "your name", "--foreign-title", "君の名は。", "--released", "2016-08-26")
+    shown = mm("show", "your name")
+    assert shown == before + "Released August 26, 2016 · 君の名は。\n"
+
+    # Other fields stay, and empty text clears one.
+    assert "\nISBN 9780441013593\n" in mm("meta", "dune", "--isbn", "978-0-441-01359-3")
+    shown = mm("meta", "dune", "--creator", "")
+    assert shown == "Dune\nReleased August 1965\nISBN 9780441013593\n"
+    assert mm("meta", "dune") == shown
+    mm("meta", "dune", "--released", "", "--isbn", "")
+    assert "No metadata." in mm("meta", "dune")
+
+
+def test_bad_metadata_changes_nothing(mm):
+    mm("add", "Dune", "-t", "book", "--creator", "Frank Herbert")
+    before = mm("show", "dune")
+    for released in ("soon", "1965-13", "1965-02-30", "0000"):
+        mm("meta", "dune", "--creator", "Someone", "--released", released, code=1)
+    for isbn in ("9780441013594", "0441013590", "1234", "1239780441013"):
+        mm("meta", "dune", "--isbn", isbn, code=1)
+    assert mm("show", "dune") == before
+    assert "ISBN" in mm("add", "Alien", "-t", "movie", "--isbn", "9780441013593", code=1)
+    assert "Alien" not in mm("list")
+
+
+def test_metadata_in_search_and_export(mm):
+    mm("add", "Your Name", "-t", "movie", "--foreign-title", "君の名は。", "--released", "2999")
+    mm("add", "Dune", "-t", "book", "--creator", "Frank Herbert", "--isbn", "0-8044-2957-X")
+    assert "Your Name" in mm("search", "君の")
+    assert "Dune" in mm("search", "herbert")
+    entries = {entry["title"]: entry for entry in json.loads(mm("export"))}
+    assert entries["Your Name"]["foreign_title"] == "君の名は。"
+    assert entries["Your Name"]["released"] == "2999"
+    assert entries["Your Name"]["creator"] is None
+    exported = mm("export", "-f", "csv")
+    assert "last_interaction,creator,released,foreign_title,isbn\n" in exported
+    assert ",Frank Herbert,,,080442957X\n" in exported
+
+
 def test_newer_database_is_refused(mm, db):
     mm()
     connection = sqlite3.connect(db)
     connection.execute("PRAGMA user_version = 99")
     connection.close()
     assert "newer version" in mm("list", code=1)
+
+
+# Groups
+
+
+@pytest.fixture
+def series(mm):
+    for title in ("Eragon", "Eldest", "Brisingr", "Inheritance"):
+        mm("add", title, "-t", "book")
+    mm("add", "Eragon", "-t", "movie")
+
+
+def titles_in(output):
+    """The titles in a group's table, without the group's name, the headings and the line."""
+    names = ("Eragon", "Eldest", "Brisingr", "Inheritance")
+    return [next(n for n in names if n in line) for line in output.splitlines()[3:]]
+
+
+def test_group_holds_any_type_and_needs_no_order(mm, series):
+    mm("group", "create", "The Inheritance Cycle", "book:eragon", "eldest")
+    shown = mm("group", "add", "cycle", "movie:eragon")
+    assert "The Inheritance Cycle · 3 titles" in shown
+    assert "#" not in shown
+    assert titles_in(shown) == ["Eldest", "Eragon", "Eragon"]
+    assert "Movie" in shown and "Book" in shown
+    assert "\nIn The Inheritance Cycle\n" in mm("show", "eldest")
+    assert "Cycle" not in mm("show", "brisingr")
+    assert mm("group", "list") == "The Inheritance Cycle · 3 titles\n"
+
+
+def test_group_order(mm, series):
+    mm("group", "create", "Cycle", "brisingr", "book:eragon", "eldest")
+    # Inside a group there is only one Eragon, so it needs no type.
+    shown = mm("group", "order", "cycle", "eragon", "eldest")
+    assert titles_in(shown) == ["Eragon", "Eldest", "Brisingr"]
+    assert "#" in shown
+    # New titles go last, and deleting one closes the gap.
+    assert titles_in(mm("group", "add", "cycle", "inheritance"))[-1] == "Inheritance"
+    assert "Number 4 of 4 in Cycle" in mm("show", "inheritance")
+    mm("delete", "eldest", "--yes")
+    assert "Number 3 of 3 in Cycle" in mm("show", "inheritance")
+    # Naming one title moves it to the front.
+    shown = mm("group", "order", "cycle", "inheritance")
+    assert titles_in(shown) == ["Inheritance", "Eragon", "Brisingr"]
+    shown = mm("group", "order", "cycle", "--clear")
+    assert titles_in(shown) == ["Brisingr", "Eragon", "Inheritance"]
+    assert "#" not in shown
+
+
+def test_entry_in_several_groups(mm, series):
+    mm("group", "create", "Dragons", "eldest", "brisingr")
+    mm("group", "create", "Alagaësia", "eldest")
+    mm("group", "order", "dragons", "eldest")
+    shown = mm("show", "eldest")
+    assert "In Alagaësia" in shown and "Number 1 of 2 in Dragons" in shown
+    exported = {entry["title"]: entry["groups"] for entry in json.loads(mm("export"))}
+    assert exported["Eldest"] == [
+        {"name": "Alagaësia", "number": None},
+        {"name": "Dragons", "number": 1},
+    ]
+    assert exported["Inheritance"] == []
+
+
+def test_group_rename_remove_and_delete(mm, series, db):
+    mm("group", "create", "Cycel", "eldest", "brisingr")
+    mm("group", "rename", "cycel", "Cycle")
+    assert titles_in(mm("group", "remove", "cycle", "eldest")) == ["Brisingr"]
+    mm("group", "delete", "cycle", input="n\n", code=1)
+    mm("group", "delete", "cycle", "--yes")
+    assert "No groups yet" in mm("group", "list")
+    assert "Brisingr" in mm("list") and "Eldest" in mm("list")
+    assert read(db, "SELECT COUNT(*) FROM group_members") == [(0,)]
+
+
+def test_bad_group_commands_change_nothing(mm, series):
+    mm("group", "create", "Cycle", "eldest")
+    before = mm("group", "show", "cycle")
+    assert "already a group" in mm("group", "create", "CYCLE", code=1)
+    assert "cannot be empty" in mm("group", "create", " ", code=1)
+    assert "already in Cycle" in mm("group", "add", "cycle", "brisingr", "eldest", code=1)
+    assert "already named" in mm("group", "add", "cycle", "brisingr", "brisi", code=1)
+    assert "more than one" in mm("group", "add", "cycle", "eragon", code=1)
+    assert "Nothing in Cycle" in mm("group", "remove", "cycle", "eldest", "brisingr", code=1)
+    assert "--clear" in mm("group", "order", "cycle", code=1)
+    assert "--clear" in mm("group", "order", "cycle", "eldest", "--clear", code=1)
+    assert "No group matches" in mm("group", "show", "dune", code=1)
+    assert mm("group", "show", "cycle") == before
+    assert mm("group", "list") == "Cycle · 1 title\n"
+
+
+# Upgrades
+
+
+@pytest.fixture
+def old_db(db):
+    """A database made by v0.1.0."""
+    db.parent.mkdir()
+    dump = Path(__file__).with_name("data") / "v0.1.0.sql"
+    with closing(sqlite3.connect(db)) as connection:
+        connection.executescript(dump.read_text(encoding="utf-8"))
+    return db
+
+
+def add_upgrades(monkeypatch, *steps):
+    """Pretend that later versions added these steps after the real ones."""
+    monkeypatch.setattr(store, "UPGRADES", (*store.UPGRADES, *steps))
+    monkeypatch.setattr(store, "SCHEMA_VERSION", 1 + len(store.UPGRADES))
+
+
+def read(path, query):
+    with closing(sqlite3.connect(path)) as connection:
+        return connection.execute(query).fetchall()
+
+
+def contents(path):
+    tables = ("media", "events", "notes", "tombstones")
+    return {table: read(path, f"SELECT * FROM {table} ORDER BY 1") for table in tables}
+
+
+ADD_COLUMN = ("ALTER TABLE media ADD COLUMN extra TEXT",)
+# Replaces a table that others refer to, and needs the step before it.
+REPLACE_TABLE = (
+    "CREATE TABLE new_media (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE,"
+    " title TEXT NOT NULL, type TEXT NOT NULL, created_at TEXT NOT NULL,"
+    " updated_at TEXT NOT NULL, metadata TEXT NOT NULL, extra TEXT NOT NULL)",
+    "INSERT INTO new_media SELECT id, uid, title, type, created_at, updated_at,"
+    " metadata, COALESCE(extra, 'none') FROM media",
+    "DROP TABLE media",
+    "ALTER TABLE new_media RENAME TO media",
+)
+
+
+def test_old_database_is_upgraded_and_keeps_everything(mm, old_db, monkeypatch):
+    before = contents(old_db)
+    add_upgrades(monkeypatch, ADD_COLUMN, REPLACE_TABLE)
+
+    shown = mm("show", "severance")
+    assert "Season 2, Episode 5" in shown and "What's in the goat room?" in shown
+
+    after = contents(old_db)
+    assert after.pop("media") == [(*row, "{}", "none") for row in before["media"]]
+    assert after == {table: rows for table, rows in before.items() if table != "media"}
+    assert read(old_db, "PRAGMA user_version") == [(store.SCHEMA_VERSION,)]
+    assert "Season 2, Episode 4" in mm("undo", "severance")
+
+    # The copy is the database as it was, and later commands do not make another.
+    [backup] = old_db.parent.glob("*.bak")
+    assert backup.name == "media.db.v1.bak"
+    assert contents(backup) == before
+    assert read(backup, "PRAGMA user_version") == [(1,)]
+
+
+def test_metadata_can_be_added_to_an_old_database(mm, old_db):
+    assert "No metadata." in mm("meta", "dune")
+    mm("meta", "dune", "--creator", "Frank Herbert")
+    shown = mm("show", "dune")
+    assert "By Frank Herbert" in shown and "Shadout Mapes" in shown
+
+
+def test_failed_upgrade_changes_nothing(mm, old_db, monkeypatch):
+    before = contents(old_db)
+    add_upgrades(monkeypatch, ADD_COLUMN, ("DELETE FROM notes", "SELECT * FROM missing"))
+    assert "left as it was" in mm("list", code=1)
+    assert contents(old_db) == before
+    assert read(old_db, "PRAGMA user_version") == [(1,)]
+    assert list(old_db.parent.iterdir()) == [old_db]
+
+
+def test_upgrade_that_orphans_rows_is_refused(mm, old_db, monkeypatch):
+    before = contents(old_db)
+    add_upgrades(monkeypatch, ("DELETE FROM media WHERE title = 'Dune'",))
+    assert "left as it was" in mm("list", code=1)
+    assert contents(old_db) == before
+
+
+def test_upgrade_keeps_an_earlier_backup(mm, old_db, monkeypatch):
+    earlier = old_db.with_name("media.db.v1.bak")
+    earlier.write_text("earlier")
+    add_upgrades(monkeypatch, ADD_COLUMN)
+    mm("list")
+    assert earlier.read_text() == "earlier"
+    assert old_db.with_name("media.db.v1.2.bak").exists()
+
+
+def test_new_and_upgraded_databases_have_the_same_tables(mm, old_db, tmp_path, monkeypatch):
+    def schema(path):
+        names = read(path, "SELECT type, name, tbl_name FROM sqlite_master")
+        columns = {
+            name: {column[1:] for column in read(path, f"PRAGMA table_info({name})")}
+            for kind, name, _ in names
+            if kind == "table"
+        }
+        return set(names), columns
+
+    mm("list")
+    new_db = tmp_path / "new.db"
+    monkeypatch.setenv("MEDIA_MEMORY_DB", str(new_db))
+    mm("list")
+    assert schema(new_db) == schema(old_db)
+    assert read(new_db, "PRAGMA user_version") == read(old_db, "PRAGMA user_version")
+    assert not list(tmp_path.glob("*.bak"))
