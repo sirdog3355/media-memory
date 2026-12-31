@@ -106,7 +106,7 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm done dune` | Mark as finished. Add `--on yesterday` if it was another day |
 | `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
-| `mm show dune` | Show one title with its notes |
+| `mm show dune` | Show one title with its groups and notes |
 | `mm list` | List everything by title. Filter with `--type` and `--status`, or change the order with `--sort`: `title`, `recent`, `added`, `type`, `status` |
 | `mm search dune` | Search titles and notes |
 | `mm undo` | Take back the last progress, status or date change |
@@ -126,6 +126,21 @@ Each note is stamped with where you were when you wrote it.
 | `mm note list dune` | Read the notes on a title |
 | `mm note edit 12` | Edit note #12 in your editor, or give the new text |
 | `mm note delete 12` | Delete note #12 |
+
+### Groups
+
+A group holds titles that belong together, of any type. A title can be in several groups, and the order is optional.
+
+| Command | What it does |
+|---|---|
+| `mm group create "The Inheritance Cycle" book:eragon eldest` | Make a group. You can leave out the titles and add them later |
+| `mm group add inheritance brisingr movie:eragon` | Put titles in a group. If it has an order, they go at the end |
+| `mm group order inheritance book:eragon eldest brisingr` | Set the order. Titles you leave out follow the ones you name. `--clear` removes the order |
+| `mm group show inheritance` | Show the titles in a group |
+| `mm group list` | List your groups |
+| `mm group remove inheritance movie:eragon` | Take titles out of a group |
+| `mm group rename inheritance "Eragon books"` | Change a group's name |
+| `mm group delete inheritance` | Delete a group. Its titles stay |
 
 ### Good to know
 

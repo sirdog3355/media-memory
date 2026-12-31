@@ -296,6 +296,94 @@ def test_newer_database_is_refused(mm, db):
     assert "newer version" in mm("list", code=1)
 
 
+# Groups
+
+
+@pytest.fixture
+def series(mm):
+    for title in ("Eragon", "Eldest", "Brisingr", "Inheritance"):
+        mm("add", title, "-t", "book")
+    mm("add", "Eragon", "-t", "movie")
+
+
+def titles_in(output):
+    """The titles in a group's table, without its two heading lines."""
+    names = ("Eragon", "Eldest", "Brisingr", "Inheritance")
+    return [next(n for n in names if n in line) for line in output.splitlines()[2:]]
+
+
+def test_group_holds_any_type_and_needs_no_order(mm, series):
+    mm("group", "create", "The Inheritance Cycle", "book:eragon", "eldest")
+    shown = mm("group", "add", "cycle", "movie:eragon")
+    assert "The Inheritance Cycle · 3 titles" in shown
+    assert "#" not in shown
+    assert titles_in(shown) == ["Eldest", "Eragon", "Eragon"]
+    assert "Movie" in shown and "Book" in shown
+    assert "\nIn The Inheritance Cycle\n" in mm("show", "eldest")
+    assert "Cycle" not in mm("show", "brisingr")
+    assert mm("group", "list") == "The Inheritance Cycle · 3 titles\n"
+
+
+def test_group_order(mm, series):
+    mm("group", "create", "Cycle", "brisingr", "book:eragon", "eldest")
+    # Inside a group there is only one Eragon, so it needs no type.
+    shown = mm("group", "order", "cycle", "eragon", "eldest")
+    assert titles_in(shown) == ["Eragon", "Eldest", "Brisingr"]
+    assert "#" in shown
+    # New titles go last, and deleting one closes the gap.
+    assert titles_in(mm("group", "add", "cycle", "inheritance"))[-1] == "Inheritance"
+    assert "Number 4 of 4 in Cycle" in mm("show", "inheritance")
+    mm("delete", "eldest", "--yes")
+    assert "Number 3 of 3 in Cycle" in mm("show", "inheritance")
+    # Naming one title moves it to the front.
+    shown = mm("group", "order", "cycle", "inheritance")
+    assert titles_in(shown) == ["Inheritance", "Eragon", "Brisingr"]
+    shown = mm("group", "order", "cycle", "--clear")
+    assert titles_in(shown) == ["Brisingr", "Eragon", "Inheritance"]
+    assert "#" not in shown
+
+
+def test_entry_in_several_groups(mm, series):
+    mm("group", "create", "Dragons", "eldest", "brisingr")
+    mm("group", "create", "Alagaësia", "eldest")
+    mm("group", "order", "dragons", "eldest")
+    shown = mm("show", "eldest")
+    assert "In Alagaësia" in shown and "Number 1 of 2 in Dragons" in shown
+    exported = {entry["title"]: entry["groups"] for entry in json.loads(mm("export"))}
+    assert exported["Eldest"] == [
+        {"name": "Alagaësia", "number": None},
+        {"name": "Dragons", "number": 1},
+    ]
+    assert exported["Inheritance"] == []
+
+
+def test_group_rename_remove_and_delete(mm, series, db):
+    mm("group", "create", "Cycel", "eldest", "brisingr")
+    mm("group", "rename", "cycel", "Cycle")
+    assert titles_in(mm("group", "remove", "cycle", "eldest")) == ["Brisingr"]
+    mm("group", "delete", "cycle", input="n\n", code=1)
+    mm("group", "delete", "cycle", "--yes")
+    assert "No groups yet" in mm("group", "list")
+    assert "Brisingr" in mm("list") and "Eldest" in mm("list")
+    assert read(db, "SELECT COUNT(*) FROM group_members") == [(0,)]
+
+
+def test_bad_group_commands_change_nothing(mm, series):
+    mm("group", "create", "Cycle", "eldest")
+    before = mm("group", "show", "cycle")
+    assert "already a group" in mm("group", "create", "CYCLE", code=1)
+    assert "cannot be empty" in mm("group", "create", " ", code=1)
+    assert "already in Cycle" in mm("group", "add", "cycle", "brisingr", "eldest", code=1)
+    assert "already named" in mm("group", "add", "cycle", "brisingr", "brisi", code=1)
+    assert "more than one" in mm("group", "add", "cycle", "eragon", code=1)
+    assert "Nothing in Cycle" in mm("group", "remove", "cycle", "eldest", "brisingr", code=1)
+    assert "--clear" in mm("group", "order", "cycle", code=1)
+    assert "--clear" in mm("group", "order", "cycle", "eldest", "--clear", code=1)
+    assert "No group matches" in mm("group", "show", "dune", code=1)
+    assert mm("group", "show", "cycle") == before
+    assert mm("group", "list") == "Cycle · 1 title\n"
+
+
 # Upgrades
 
 
@@ -309,9 +397,10 @@ def old_db(db):
     return db
 
 
-def set_upgrades(monkeypatch, *steps):
-    monkeypatch.setattr(store, "UPGRADES", steps)
-    monkeypatch.setattr(store, "SCHEMA_VERSION", 1 + len(steps))
+def add_upgrades(monkeypatch, *steps):
+    """Pretend that later versions added these steps after the real ones."""
+    monkeypatch.setattr(store, "UPGRADES", (*store.UPGRADES, *steps))
+    monkeypatch.setattr(store, "SCHEMA_VERSION", 1 + len(store.UPGRADES))
 
 
 def read(path, query):
@@ -339,7 +428,7 @@ REPLACE_TABLE = (
 
 def test_old_database_is_upgraded_and_keeps_everything(mm, old_db, monkeypatch):
     before = contents(old_db)
-    set_upgrades(monkeypatch, ADD_COLUMN, REPLACE_TABLE)
+    add_upgrades(monkeypatch, ADD_COLUMN, REPLACE_TABLE)
 
     shown = mm("show", "severance")
     assert "Season 2, Episode 5" in shown and "What's in the goat room?" in shown
@@ -347,7 +436,7 @@ def test_old_database_is_upgraded_and_keeps_everything(mm, old_db, monkeypatch):
     after = contents(old_db)
     assert after.pop("media") == [(*row, "none") for row in before["media"]]
     assert after == {table: rows for table, rows in before.items() if table != "media"}
-    assert read(old_db, "PRAGMA user_version") == [(3,)]
+    assert read(old_db, "PRAGMA user_version") == [(store.SCHEMA_VERSION,)]
     assert "Season 2, Episode 4" in mm("undo", "severance")
 
     # The copy is the database as it was, and later commands do not make another.
@@ -359,7 +448,7 @@ def test_old_database_is_upgraded_and_keeps_everything(mm, old_db, monkeypatch):
 
 def test_failed_upgrade_changes_nothing(mm, old_db, monkeypatch):
     before = contents(old_db)
-    set_upgrades(monkeypatch, ADD_COLUMN, ("DELETE FROM notes", "SELECT * FROM missing"))
+    add_upgrades(monkeypatch, ADD_COLUMN, ("DELETE FROM notes", "SELECT * FROM missing"))
     assert "left as it was" in mm("list", code=1)
     assert contents(old_db) == before
     assert read(old_db, "PRAGMA user_version") == [(1,)]
@@ -368,7 +457,7 @@ def test_failed_upgrade_changes_nothing(mm, old_db, monkeypatch):
 
 def test_upgrade_that_orphans_rows_is_refused(mm, old_db, monkeypatch):
     before = contents(old_db)
-    set_upgrades(monkeypatch, ("DELETE FROM media WHERE title = 'Dune'",))
+    add_upgrades(monkeypatch, ("DELETE FROM media WHERE title = 'Dune'",))
     assert "left as it was" in mm("list", code=1)
     assert contents(old_db) == before
 
@@ -376,7 +465,7 @@ def test_upgrade_that_orphans_rows_is_refused(mm, old_db, monkeypatch):
 def test_upgrade_keeps_an_earlier_backup(mm, old_db, monkeypatch):
     earlier = old_db.with_name("media.db.v1.bak")
     earlier.write_text("earlier")
-    set_upgrades(monkeypatch, ADD_COLUMN)
+    add_upgrades(monkeypatch, ADD_COLUMN)
     mm("list")
     assert earlier.read_text() == "earlier"
     assert old_db.with_name("media.db.v1.2.bak").exists()
