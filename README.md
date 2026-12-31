@@ -87,6 +87,6 @@ uv run ruff format
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
+[MIT License](LICENSE)
 
 Created in [T3 Code](https://t3.codes).

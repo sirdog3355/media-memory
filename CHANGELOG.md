@@ -6,6 +6,7 @@ This project uses [Semantic Versioning](https://semver.org). Before 1.0.0, minor
 
 - Change the date of your last interaction with `mm date`, or finish a title on an earlier day with `mm done --on`
 - Lists are sorted by the date shown
+- The license is now MIT instead of AGPL-3.0
 
 ## 0.1.0
 
