@@ -39,10 +39,25 @@ Rewatch the ending before continuing
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/) and a copy of this repository. From inside it, run:
+Media Memory runs on Linux.
+
+Download the package for your distribution from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. Each comes in a 64-bit Intel/AMD version (`amd64` or `x86_64`) and an ARM version (`arm64` or `aarch64`).
+
+| Distribution | Command |
+|---|---|
+| Debian, Ubuntu, Mint | `sudo apt install ./media-memory_*.deb` |
+| Fedora, RHEL, Rocky | `sudo dnf install ./media-memory-*.rpm` |
+| openSUSE | `sudo zypper install --allow-unsigned-rpm ./media-memory-*.rpm` |
+| Arch, Manjaro | `sudo pacman -U ./media-memory-*.pkg.tar.zst` |
+
+The packages are not signed. To update, download and install the newer package.
+
+### Other distributions
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads), then run:
 
 ```
-uv tool install .
+uv tool install git+https://github.com/sirdog3355/media-memory
 ```
 
 ## Use
@@ -56,12 +71,13 @@ uv tool install .
 | `mm next severance --season` | Start the next season (`--volume` for manga and comics) |
 | `mm at dune --chapter 14 --page 212` | Set exactly where you are |
 | `mm at "blade runner" --time 1:12:30` | Save your place in a movie |
-| `mm done dune` | Mark as finished |
+| `mm done dune` | Mark as finished. Add `--on yesterday` if it was another day |
+| `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
 | `mm show dune` | Show one title with its notes |
 | `mm list` | List everything. Filter with `--type` and `--status` |
 | `mm search dune` | Search titles and notes |
-| `mm undo` | Take back the last progress or status change |
+| `mm undo` | Take back the last progress, status or date change |
 | `mm rename dune "Dune Messiah"` | Change a title |
 | `mm delete dune` | Delete a title and its notes |
 | `mm export --format csv` | Export as JSON (the default) or CSV |
@@ -81,7 +97,8 @@ Each note is stamped with where you were when you wrote it.
 
 ### Good to know
 
-- "Last interaction" changes when your progress or status does. Notes keep their own dates.
+- Dates can be `2026-12-29`, `today`, `yesterday` or `"2 days ago"`.
+- "Last interaction" changes when your progress or status does, or when you set it with `mm date`. Notes keep their own dates.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 
 ## Your data
@@ -101,6 +118,10 @@ uv run ruff format
 ```
 
 `uv run mm` uses your real data unless you set `MEDIA_MEMORY_DB`.
+
+`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker.
+
+To release, set the version in `pyproject.toml`, run `uv lock`, update `CHANGELOG.md`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages.
 
 ## License
 
