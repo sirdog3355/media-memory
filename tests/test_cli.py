@@ -140,6 +140,14 @@ def test_change_the_date(mm):
     assert "(today)" in mm("show", "doomsday")
 
 
+def test_add_on_another_day(mm):
+    added = mm("add", "Tulsa King", "-t", "tv", "-s", "4", "-e", "0", "--date", "2020-03-05")
+    assert "Season 4, Episode 0 · March 05, 2020 (" in added
+    assert "Last interaction: March 05, 2020 (" in mm("show", "tulsa")
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2 days ago")
+    assert "(2 days ago)" in mm("show", "dune")
+
+
 def test_done_on_another_day(mm):
     mm("add", "Doomsday", "-t", "movie", "--time", "1:12")
     assert "Done · March 05, 2020 (" in mm("done", "doomsday", "--on", "2020-03-05")
@@ -151,6 +159,8 @@ def test_bad_dates_change_nothing(mm, day):
     mm("add", "Dune", "-t", "book", "-c", "3")
     mm("done", "dune", "--on", day, code=1)
     mm("date", "dune", day, code=1)
+    mm("add", "Saga", "-t", "comic", "--date", day, code=1)
+    assert "Saga" not in mm("list")
     assert "Active" in mm("show", "dune")
 
 

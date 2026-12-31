@@ -66,6 +66,7 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 |---|---|
 | `mm` | Show what you are in the middle of |
 | `mm add "Severance" --type tv` | Add a title. Types: `tv`, `anime`, `movie`, `manga`, `comic`, `book` |
+| `mm add "Tulsa King" --type tv -s 4 -e 1 --date yesterday` | Add a title you last watched or read on another day |
 | `mm next severance` | Move to the next episode, chapter or issue |
 | `mm next berserk 3` | Move forward three |
 | `mm next severance --season` | Start the next season (`--volume` for manga and comics) |
@@ -98,7 +99,7 @@ Each note is stamped with where you were when you wrote it.
 ### Good to know
 
 - Dates can be `2026-12-29`, `today`, `yesterday` or `"2 days ago"`.
-- "Last interaction" changes when your progress or status does, or when you set it with `mm date`. Notes keep their own dates.
+- "Last interaction" changes when your progress or status does, or when you set it with `mm date` or `mm add --date`. Notes keep their own dates.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 
 ## Your data
