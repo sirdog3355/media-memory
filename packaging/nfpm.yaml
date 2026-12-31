@@ -1,0 +1,31 @@
+name: media-memory
+arch: ${ARCH}
+version: ${VERSION}
+release: "1"
+section: utils
+maintainer: sirdog3355 <205114685+sirdog3355@users.noreply.github.com>
+description: Remembers where you were in your shows, movies, manga, comics and books.
+homepage: https://github.com/sirdog3355/media-memory
+license: AGPL-3.0-only
+
+contents:
+  - src: build/app/mm/
+    dst: /usr/lib/media-memory
+    type: tree
+  - src: /usr/lib/media-memory/mm
+    dst: /usr/bin/mm
+    type: symlink
+  - src: /usr/lib/media-memory/mm
+    dst: /usr/bin/media-memory
+    type: symlink
+  - src: LICENSE
+    dst: /usr/share/licenses/media-memory/LICENSE
+
+overrides:
+  deb:
+    depends: [libc6, libgcc-s1]
+  rpm:
+    # By library, because Fedora and openSUSE name the package differently.
+    depends: [glibc, "libgcc_s.so.1()(64bit)"]
+  archlinux:
+    depends: [glibc, gcc-libs]
