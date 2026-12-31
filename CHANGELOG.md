@@ -7,7 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Features
-- Update on Debian, Ubuntu and Mint with `apt upgrade`, from a signed package repository. ( PR [#24](https://github.com/sirdog3355/media-memory/pull/24) )
 
 ### Changes
 
@@ -22,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Choose the order of `mm list` with `--sort`: `title`, `recent`, `added`, `type` or `status`. ( PR [#18](https://github.com/sirdog3355/media-memory/pull/18) )
 - Show exact years, months and days in relative dates by setting `MEDIA_MEMORY_DATES=precise`. ( PR [#19](https://github.com/sirdog3355/media-memory/pull/19) )
 - Update on Fedora, RHEL, Rocky and openSUSE with `dnf upgrade` or `zypper update`, from a signed package repository. ( PR [#22](https://github.com/sirdog3355/media-memory/pull/22) )
+- Update on Debian, Ubuntu and Mint with `apt upgrade`, from a signed package repository. ( PR [#24](https://github.com/sirdog3355/media-memory/pull/24) )
 
 ### Changes
 - `mm show` now says "Last interaction on" before the date, without a colon. ( PR [#15](https://github.com/sirdog3355/media-memory/pull/15) )
@@ -30,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `mm show` no longer repeats "Watched" or "Finished" below a title already marked done. ( PR [#17](https://github.com/sirdog3355/media-memory/pull/17) )
 
 ### Known Issues
-- The Debian and Arch packages are not signed and do not update themselves. To update, download and install the newer package.
+- The Arch package is not signed and does not update itself. To update, download and install the newer package.
 
 ## [0.1.0] - 2026-12-31
 First version.
