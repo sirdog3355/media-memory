@@ -100,6 +100,7 @@ Each note is stamped with where you were when you wrote it.
 
 - Dates can be `2026-12-29`, `today`, `yesterday` or `"2 days ago"`.
 - "Last interaction" changes when your progress or status does, or when you set it with `mm date` or `mm add --date`. Notes keep their own dates.
+- Relative dates are rounded down, such as `1 year ago`. Set the environment variable `MEDIA_MEMORY_DATES=precise` to see `1 year, 2 months, 5 days ago` instead.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 
 ## Your data

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Features
 - Add a title you last watched or read on an earlier day with `mm add --date`. ( PR [#16](https://github.com/sirdog3355/media-memory/pull/16) )
+- Show exact years, months and days in relative dates by setting `MEDIA_MEMORY_DATES=precise`. ( PR [#19](https://github.com/sirdog3355/media-memory/pull/19) )
 
 ### Changes
 - `mm show` now says "Last interaction on" before the date, without a colon. ( PR [#15](https://github.com/sirdog3355/media-memory/pull/15) )

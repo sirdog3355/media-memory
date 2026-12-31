@@ -14,6 +14,7 @@ def db(tmp_path, monkeypatch):
     path = tmp_path / "data" / "media.db"
     monkeypatch.setenv("MEDIA_MEMORY_DB", str(path))
     monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.delenv("MEDIA_MEMORY_DATES", raising=False)
     return path
 
 
@@ -37,6 +38,29 @@ def test_next_records_when_it_happened(mm, monkeypatch):
     assert "Last interaction on March 05, 2020 (" in mm("show", "severance")
     assert "years ago)" in mm("search", "sever")
     monkeypatch.undo()
+
+
+def test_precise_dates_apply_everywhere(mm, monkeypatch):
+    day = dates.datetime.now().astimezone().date() - dates.timedelta(days=500)
+    with monkeypatch.context() as patch:
+        patch.setattr(dates, "now", lambda: f"{day}T12:00:00+00:00")
+        mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
+        mm("note", "add", "severance", "hello")
+    commands = [("show", "severance"), ("note", "list", "severance"), ("list",), ("search", "sev")]
+    for command in [*commands, ()]:
+        assert "(1 year ago)" in mm(*command)
+    monkeypatch.setenv("MEDIA_MEMORY_DATES", "precise")
+    for command in [*commands, ()]:
+        assert "(1 year, 4 months, " in mm(*command)
+    assert mm("show", "severance").count("(1 year, 4 months, ") == 2
+
+
+def test_unknown_date_setting_changes_nothing(mm, monkeypatch):
+    mm("add", "Dune", "-t", "book")
+    monkeypatch.setenv("MEDIA_MEMORY_DATES", "exact")
+    assert "Use short or precise" in mm("date", "dune", "2020-01-01", code=1)
+    monkeypatch.delenv("MEDIA_MEMORY_DATES")
+    assert "(today)" in mm("show", "dune")
 
 
 def test_next_updates_last_interaction(mm, monkeypatch):
