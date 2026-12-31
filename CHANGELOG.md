@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Features
 
 ### Changes
+- `mm show` no longer repeats "Watched" or "Finished" below a title already marked done. ( PR [#17](https://github.com/sirdog3355/media-memory/pull/17) )
 
 ### Bugs
 
