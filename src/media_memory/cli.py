@@ -1,0 +1,403 @@
+"""The `mm` command."""
+
+import csv
+import io
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import tempfile
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
+from typer.core import TyperGroup
+
+from media_memory import __version__, dates
+from media_memory.errors import MediaMemoryError
+from media_memory.position import MediaType, Position, Status, advance, move_to
+from media_memory.store import Entry, Note, Store, default_path
+
+
+class Group(TyperGroup):
+    """Shows expected problems as one plain message instead of a traceback."""
+
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except MediaMemoryError as error:
+            typer.echo(str(error), err=True)
+            raise typer.Exit(1) from error
+
+
+app = typer.Typer(
+    cls=Group,
+    help="Remember where you were in your shows, movies, manga, comics and books.",
+    epilog="Run 'mm' on its own to see what you are in the middle of.",
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+note_app = typer.Typer(help="Write, read, edit and delete notes.", no_args_is_help=True)
+app.add_typer(note_app, name="note")
+
+Title = Annotated[
+    str, typer.Argument(help="Any part of the title. 'book:dune' looks at books only.")
+]
+Season = Annotated[str | None, typer.Option("--season", "-s", help="TV and anime.")]
+Episode = Annotated[str | None, typer.Option("--episode", "-e", help="TV and anime.")]
+Volume = Annotated[str | None, typer.Option("--volume", "-v", help="Manga and comics.")]
+Chapter = Annotated[str | None, typer.Option("--chapter", "-c", help="Manga and books.")]
+Issue = Annotated[str | None, typer.Option("--issue", "-i", help="Comics.")]
+Page = Annotated[str | None, typer.Option("--page", "-p", help="Books.")]
+Time = Annotated[str | None, typer.Option("--time", help="Movies, as 1:12 or 1:12:30.")]
+Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask first.")]
+
+
+# Output
+
+
+def console() -> Console:
+    return Console(highlight=False)
+
+
+def print_table(entries: list[Entry]) -> None:
+    table = Table(box=None, padding=(0, 2, 0, 0), header_style="bold")
+    for heading in ("Type", "Title", "Where", "Status", "Last interaction"):
+        table.add_column(heading)
+    for entry in entries:
+        # Text, not str, so that brackets in a title are not read as styling.
+        table.add_row(
+            Text(entry.type.label),
+            Text(entry.title, style="bold"),
+            Text(entry.where),
+            Text(entry.status.capitalize()),
+            Text(dates.describe(entry.last_interaction), style="dim"),
+        )
+    console().print(table)
+
+
+def print_line(entry: Entry) -> None:
+    console().print(Text.assemble((entry.title, "bold"), " · ", entry.where))
+
+
+def print_note(note: Note) -> None:
+    edited = " · edited" if note.updated_at != note.created_at else ""
+    heading = f"{dates.describe(note.created_at)} · {note.where}{edited}"
+    console().print(Text.assemble((f"#{note.id}", "bold"), "  ", (heading, "dim")))
+    console().print(Text(note.text))
+
+
+def print_entry(entry: Entry, notes: list[Note]) -> None:
+    out = console()
+    details = f" · {entry.type.label} · {entry.status.capitalize()}"
+    out.print(Text.assemble((entry.title, "bold"), details))
+    out.print(Text(entry.where))
+    out.print(Text(f"Last interaction: {dates.describe(entry.last_interaction)}"))
+    if notes:
+        out.print("\n[bold]Notes[/bold]")
+        for note in notes:
+            print_note(note)
+
+
+def edit_text(text: str = "") -> str:
+    """Open the user's editor and return what they saved."""
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if not editor:
+        editor = next((name for name in ("nano", "vi", "notepad") if shutil.which(name)), None)
+    if not editor:
+        raise MediaMemoryError("No editor found. Set EDITOR, or put the text in the command.")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "note.md"
+        path.write_text(text, encoding="utf-8")
+        try:
+            subprocess.run([*shlex.split(editor), str(path)], check=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise MediaMemoryError(f"The editor failed, so nothing was saved: {error}") from error
+        return path.read_text(encoding="utf-8")
+
+
+# Entries
+
+
+def show_version(value: bool) -> None:
+    if value:
+        typer.echo(f"mm {__version__}")
+        raise typer.Exit()
+
+
+@app.callback(invoke_without_command=True)
+def main(
+    ctx: typer.Context,
+    version: Annotated[
+        bool,
+        typer.Option("--version", callback=show_version, is_eager=True, help="Show the version."),
+    ] = False,
+) -> None:
+    ctx.obj = store = Store(default_path())
+    ctx.call_on_close(store.close)
+    if ctx.invoked_subcommand is None:
+        entries = store.entries()
+        active = [entry for entry in entries if entry.status is Status.ACTIVE]
+        if active:
+            print_table(active)
+        elif entries:
+            typer.echo("Nothing in progress. Use 'mm list' to see everything.")
+        else:
+            typer.echo('Nothing here yet. Try: mm add "Severance" --type tv')
+
+
+@app.command()
+def add(
+    ctx: typer.Context,
+    title: Annotated[str, typer.Argument(help="The full title.")],
+    media_type: Annotated[MediaType, typer.Option("--type", "-t")],
+    status: Annotated[
+        Status | None,
+        typer.Option(help="Defaults to active if you give a position, otherwise planned."),
+    ] = None,
+    season: Season = None,
+    episode: Episode = None,
+    volume: Volume = None,
+    chapter: Chapter = None,
+    issue: Issue = None,
+    page: Page = None,
+    time: Time = None,
+) -> None:
+    """Add a title, and where you are in it if you have started."""
+    position = move_to(media_type, {}, fields(season, episode, volume, chapter, issue, page, time))
+    status = status or (Status.ACTIVE if position else Status.PLANNED)
+    print_line(ctx.obj.add(title, media_type, status, position))
+
+
+@app.command("next")
+def next_(
+    ctx: typer.Context,
+    title: Title,
+    count: Annotated[int, typer.Argument(min=1, help="How many to move forward.")] = 1,
+    season: Annotated[bool, typer.Option("--season", "-s", help="Start the next season.")] = False,
+    volume: Annotated[bool, typer.Option("--volume", "-v", help="Go to the next volume.")] = False,
+) -> None:
+    """Move to the next episode, chapter or issue."""
+    if season and volume:
+        raise MediaMemoryError("Use --season or --volume, not both.")
+    entry = ctx.obj.find(title)
+    group = "season" if season else "volume" if volume else None
+    position = advance(entry.type, entry.position, count, group)
+    print_line(ctx.obj.update(entry, Status.ACTIVE, position))
+
+
+@app.command()
+def at(
+    ctx: typer.Context,
+    title: Title,
+    season: Season = None,
+    episode: Episode = None,
+    volume: Volume = None,
+    chapter: Chapter = None,
+    issue: Issue = None,
+    page: Page = None,
+    time: Time = None,
+) -> None:
+    """Set exactly where you are."""
+    entry = ctx.obj.find(title)
+    changes = fields(season, episode, volume, chapter, issue, page, time)
+    if not any(value is not None for value in changes.values()):
+        raise MediaMemoryError("Say where you are, for example: mm at severance -s 2 -e 5")
+    position = move_to(entry.type, entry.position, changes)
+    print_line(ctx.obj.update(entry, Status.ACTIVE, position))
+
+
+def fields(season, episode, volume, chapter, issue, page, time) -> dict[str, str | None]:
+    return {
+        "season": season,
+        "episode": episode,
+        "volume": volume,
+        "chapter": chapter,
+        "issue": issue,
+        "page": page,
+        "time": time,
+    }
+
+
+@app.command()
+def status(ctx: typer.Context, title: Title, new_status: Annotated[Status, typer.Argument()]):
+    """Mark a title as planned, active, paused, done or dropped."""
+    set_status(ctx.obj, title, new_status)
+
+
+@app.command()
+def done(ctx: typer.Context, title: Title) -> None:
+    """Mark a title as finished. Short for 'mm status TITLE done'."""
+    set_status(ctx.obj, title, Status.DONE)
+
+
+def set_status(store: Store, title: str, new_status: Status) -> None:
+    entry = store.find(title)
+    # A finished movie should not come back later as "Stopped at 1:12:30".
+    finished_movie = entry.type is MediaType.MOVIE and new_status is Status.DONE
+    position: Position = {} if finished_movie else entry.position
+    entry = store.update(entry, new_status, position)
+    console().print(Text.assemble((entry.title, "bold"), " · ", entry.status.capitalize()))
+
+
+@app.command()
+def show(ctx: typer.Context, title: Title) -> None:
+    """Show one title with its notes."""
+    entry = ctx.obj.find(title)
+    print_entry(entry, ctx.obj.notes(entry))
+
+
+@app.command("list")
+def list_(
+    ctx: typer.Context,
+    media_type: Annotated[MediaType | None, typer.Option("--type", "-t")] = None,
+    status: Annotated[Status | None, typer.Option("--status")] = None,
+) -> None:
+    """List everything, most recent first."""
+    entries = [
+        entry
+        for entry in ctx.obj.entries()
+        if media_type in (None, entry.type) and status in (None, entry.status)
+    ]
+    if entries:
+        print_table(entries)
+    else:
+        typer.echo("Nothing to list.")
+
+
+@app.command()
+def search(ctx: typer.Context, text: str) -> None:
+    """Search titles and notes."""
+    entries = ctx.obj.search(text)
+    if not entries:
+        raise MediaMemoryError(f"Nothing matches '{text}'.")
+    print_table(entries)
+
+
+@app.command()
+def rename(ctx: typer.Context, title: Title, new_title: Annotated[str, typer.Argument()]) -> None:
+    """Change a title."""
+    print_line(ctx.obj.rename(ctx.obj.find(title), new_title))
+
+
+@app.command()
+def delete(ctx: typer.Context, title: Title, yes: Yes = False) -> None:
+    """Delete a title, its history and its notes."""
+    entry = ctx.obj.find(title)
+    if not yes:
+        typer.confirm(f"Delete {entry.title} ({entry.type.label}) and all its notes?", abort=True)
+    ctx.obj.delete(entry)
+    typer.echo(f"Deleted {entry.title}.")
+
+
+@app.command()
+def undo(
+    ctx: typer.Context,
+    title: Annotated[str | None, typer.Argument(help="Defaults to the last one changed.")] = None,
+) -> None:
+    """Take back the last progress or status change."""
+    before, after = ctx.obj.undo(ctx.obj.find(title) if title else None)
+    typer.echo(
+        f"{after.title}: back to {after.where} ({after.status})"
+        f" from {before.where} ({before.status})"
+    )
+
+
+class ExportFormat(StrEnum):
+    JSON = "json"
+    CSV = "csv"
+
+
+@app.command()
+def export(
+    ctx: typer.Context,
+    export_format: Annotated[
+        ExportFormat, typer.Option("--format", "-f", help="CSV leaves out notes.")
+    ] = ExportFormat.JSON,
+    output: Annotated[Path | None, typer.Option("--output", "-o", help="File to write.")] = None,
+) -> None:
+    """Export where you are in everything."""
+    rows = [
+        {
+            "title": entry.title,
+            "type": entry.type.value,
+            "status": entry.status.value,
+            "where": entry.where,
+            "last_interaction": entry.last_interaction,
+        }
+        for entry in ctx.obj.entries()
+    ]
+    if export_format is ExportFormat.CSV:
+        buffer = io.StringIO()
+        names = ["title", "type", "status", "where", "last_interaction"]
+        writer = csv.DictWriter(buffer, names, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        text = buffer.getvalue()
+    else:
+        for row, entry in zip(rows, ctx.obj.entries(), strict=True):
+            row["position"] = entry.position
+            row["notes"] = [
+                {
+                    "text": note.text,
+                    "where": note.where,
+                    "created_at": note.created_at,
+                    "updated_at": note.updated_at,
+                }
+                for note in ctx.obj.notes(entry)
+            ]
+        text = json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
+    if output:
+        try:
+            output.write_text(text, encoding="utf-8")
+        except OSError as error:
+            raise MediaMemoryError(f"Cannot write {output}: {error}") from error
+        typer.echo(f"Exported {len(rows)} to {output}.")
+    else:
+        typer.echo(text, nl=False)
+
+
+# Notes
+
+NoteId = Annotated[int, typer.Argument(metavar="NUMBER", help="The number shown after #.")]
+NoteText = Annotated[str | None, typer.Argument(help="Leave this out to write in your editor.")]
+
+
+@note_app.command("add")
+def note_add(ctx: typer.Context, title: Title, text: NoteText = None) -> None:
+    """Add a note, stamped with where you are now."""
+    entry = ctx.obj.find(title)
+    print_note(ctx.obj.add_note(entry, edit_text() if text is None else text))
+
+
+@note_app.command("list")
+def note_list(ctx: typer.Context, title: Title) -> None:
+    """Show the notes on a title."""
+    entry = ctx.obj.find(title)
+    notes = ctx.obj.notes(entry)
+    if not notes:
+        typer.echo(f"{entry.title} has no notes.")
+    for note in notes:
+        print_note(note)
+
+
+@note_app.command("edit")
+def note_edit(ctx: typer.Context, number: NoteId, text: NoteText = None) -> None:
+    """Change a note."""
+    note = ctx.obj.note(number)
+    print_note(ctx.obj.edit_note(note, edit_text(note.text) if text is None else text))
+
+
+@note_app.command("delete")
+def note_delete(ctx: typer.Context, number: NoteId, yes: Yes = False) -> None:
+    """Delete a note."""
+    note = ctx.obj.note(number)
+    if not yes:
+        print_note(note)
+        typer.confirm("Delete this note?", abort=True)
+    ctx.obj.delete_note(note)
+    typer.echo(f"Deleted note #{number}.")

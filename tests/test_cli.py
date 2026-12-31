@@ -1,0 +1,158 @@
+import json
+import sqlite3
+import sys
+
+import pytest
+from typer.testing import CliRunner
+
+from media_memory import dates
+from media_memory.cli import app
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    path = tmp_path / "data" / "media.db"
+    monkeypatch.setenv("MEDIA_MEMORY_DB", str(path))
+    monkeypatch.setenv("COLUMNS", "200")
+    return path
+
+
+@pytest.fixture
+def mm(db):
+    def run(*args, code=0, **kwargs):
+        result = CliRunner().invoke(app, list(args), **kwargs)
+        assert result.exit_code == code, result.output
+        return result.output
+
+    return run
+
+
+def test_first_run_suggests_adding(mm):
+    assert "mm add" in mm()
+
+
+def test_next_records_when_it_happened(mm, monkeypatch):
+    monkeypatch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
+    mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
+    assert "Last interaction: March 05, 2020 (" in mm("show", "severance")
+    assert "years ago)" in mm("search", "sever")
+    monkeypatch.undo()
+
+
+def test_next_updates_last_interaction(mm, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
+        mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
+    assert "Season 2, Episode 5" in mm("next", "sev")
+    assert "(today)" in mm("show", "severance")
+
+
+def test_notes_do_not_count_as_an_interaction(mm, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
+        mm("add", "Severance", "--type", "tv")
+    mm("note", "add", "severance", "hello")
+    assert "Last interaction: March 05, 2020" in mm("show", "severance")
+
+
+def test_plain_mm_shows_only_active(mm):
+    mm("add", "Dune", "-t", "book")
+    mm("add", "Saga", "-t", "comic", "-i", "54")
+    assert "Saga" in mm() and "Dune" not in mm()
+    assert "Dune" in mm("list")
+    assert "Saga" not in mm("list", "--type", "book")
+
+
+def test_finding_titles(mm):
+    mm("add", "Dune", "-t", "book")
+    mm("add", "Dune", "-t", "movie")
+    mm("add", "Dune Messiah", "-t", "book")
+    mm("add", "Pokémon", "-t", "anime")
+    assert "movie:Dune" in mm("show", "dune", code=1)
+    assert "Dune · Movie" in mm("show", "movie:dune")
+    assert "Dune Messiah" in mm("show", "messiah")
+    assert "Pokémon" in mm("show", "pokemon")
+    assert "Nothing matches" in mm("show", "berserk", code=1)
+
+
+def test_duplicates_are_refused(mm):
+    mm("add", "Dune", "-t", "book")
+    assert "already here" in mm("add", "dune", "-t", "book", code=1)
+
+
+def test_brackets_in_titles_are_kept(mm):
+    mm("add", "[bold]Oshi no Ko[/bold]", "-t", "anime")
+    assert "[bold]Oshi no Ko[/bold]" in mm("list")
+
+
+def test_movie(mm):
+    mm("add", "Blade Runner", "-t", "movie")
+    assert "Stopped at 1:12:30" in mm("at", "blade", "--time", "1:12:30")
+    mm("done", "blade")
+    assert "Watched" in mm("show", "blade")
+
+
+def test_undo(mm):
+    mm("add", "Berserk", "-t", "manga", "-c", "364")
+    mm("next", "berserk", "3")
+    assert "back to Chapter 364" in mm("undo")
+    assert "no changes to undo" in mm("undo", code=1)
+
+
+def test_note_lifecycle(mm):
+    mm("add", "Berserk", "-t", "manga", "-c", "364")
+    mm("note", "add", "berserk", "Pick up after the boat arc")
+    mm("next", "berserk")
+    listed = mm("note", "list", "berserk")
+    assert "#1" in listed and "Chapter 364" in listed and "boat arc" in listed
+    assert "Berserk" in mm("search", "BOAT")
+    mm("note", "edit", "1", "New text")
+    assert "New text" in mm("show", "berserk")
+    mm("note", "delete", "1", input="n\n", code=1)
+    assert "New text" in mm("show", "berserk")
+    mm("note", "delete", "1", input="y\n")
+    assert "New text" not in mm("show", "berserk")
+    assert "no note #1" in mm("note", "edit", "1", "x", code=1)
+    assert "nothing was saved" in mm("note", "add", "berserk", "  ", code=1)
+
+
+def test_note_editor(mm, tmp_path, monkeypatch):
+    script = tmp_path / "editor.py"
+    script.write_text(
+        "import sys, pathlib\np = pathlib.Path(sys.argv[1])\np.write_text(p.read_text() + ' more')"
+    )
+    monkeypatch.setenv("VISUAL", f"'{sys.executable}' '{script}'")
+    mm("add", "Dune", "-t", "book")
+    mm("note", "add", "dune", "some")
+    assert "some more" in mm("note", "edit", "1")
+
+
+def test_rename_and_delete(mm, db):
+    mm("add", "Sevrance", "-t", "tv")
+    mm("note", "add", "sev", "secret")
+    mm("rename", "sev", "Severance")
+    assert "Severance" in mm("list")
+    mm("delete", "severance", "--yes")
+    assert "Nothing to list" in mm("list")
+    connection = sqlite3.connect(db)
+    assert connection.execute("SELECT COUNT(*) FROM notes").fetchone() == (0,)
+    connection.close()
+
+
+def test_export(mm, tmp_path):
+    mm("add", "Dune", "-t", "book", "-c", "14", "-p", "212")
+    mm("note", "add", "dune", "Spice")
+    [entry] = json.loads(mm("export"))
+    assert entry["position"] == {"chapter": "14", "page": "212"}
+    assert entry["notes"][0]["text"] == "Spice"
+    target = tmp_path / "out.csv"
+    mm("export", "-f", "csv", "-o", str(target))
+    assert '"Chapter 14, Page 212"' in target.read_text()
+
+
+def test_newer_database_is_refused(mm, db):
+    mm()
+    connection = sqlite3.connect(db)
+    connection.execute("PRAGMA user_version = 99")
+    connection.close()
+    assert "newer version" in mm("list", code=1)
