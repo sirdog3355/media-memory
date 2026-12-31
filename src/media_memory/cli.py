@@ -54,6 +54,7 @@ Chapter = Annotated[str | None, typer.Option("--chapter", "-c", help="Manga and 
 Issue = Annotated[str | None, typer.Option("--issue", "-i", help="Comics.")]
 Page = Annotated[str | None, typer.Option("--page", "-p", help="Books.")]
 Time = Annotated[str | None, typer.Option("--time", help="Movies, as 1:12 or 1:12:30.")]
+Day = "Such as 2026-12-29, yesterday or '2 days ago'."
 Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask first.")]
 
 
@@ -230,18 +231,34 @@ def status(ctx: typer.Context, title: Title, new_status: Annotated[Status, typer
 
 
 @app.command()
-def done(ctx: typer.Context, title: Title) -> None:
-    """Mark a title as finished. Short for 'mm status TITLE done'."""
-    set_status(ctx.obj, title, Status.DONE)
+def done(
+    ctx: typer.Context,
+    title: Title,
+    on: Annotated[str | None, typer.Option("--on", help=f"The day you finished. {Day}")] = None,
+) -> None:
+    """Mark a title as finished, today or on another day."""
+    set_status(ctx.obj, title, Status.DONE, None if on is None else dates.parse(on))
 
 
-def set_status(store: Store, title: str, new_status: Status) -> None:
+def set_status(store: Store, title: str, new_status: Status, when: str | None = None) -> None:
     entry = store.find(title)
     # A finished movie should not come back later as "Stopped at 1:12:30".
     finished_movie = entry.type is MediaType.MOVIE and new_status is Status.DONE
     position: Position = {} if finished_movie else entry.position
-    entry = store.update(entry, new_status, position)
-    console().print(Text.assemble((entry.title, "bold"), " · ", entry.status.capitalize()))
+    entry = store.update(entry, new_status, position, when)
+    parts = [entry.status.capitalize()]
+    if when:
+        parts.append(dates.describe(entry.last_interaction))
+    console().print(Text.assemble((entry.title, "bold"), " · ", " · ".join(parts)))
+
+
+@app.command()
+def date(ctx: typer.Context, title: Title, day: Annotated[str, typer.Argument(help=Day)]) -> None:
+    """Change the date of your last interaction, such as the day you finished."""
+    entry = ctx.obj.find(title)
+    entry = ctx.obj.update(entry, entry.status, entry.position, dates.parse(day))
+    when = dates.describe(entry.last_interaction)
+    console().print(Text.assemble((entry.title, "bold"), " · ", when))
 
 
 @app.command()
@@ -299,8 +316,11 @@ def undo(
     ctx: typer.Context,
     title: Annotated[str | None, typer.Argument(help="Defaults to the last one changed.")] = None,
 ) -> None:
-    """Take back the last progress or status change."""
+    """Take back the last progress, status or date change."""
     before, after = ctx.obj.undo(ctx.obj.find(title) if title else None)
+    if (before.where, before.status) == (after.where, after.status):
+        typer.echo(f"{after.title}: back to {dates.describe(after.last_interaction)}")
+        return
     typer.echo(
         f"{after.title}: back to {after.where} ({after.status})"
         f" from {before.where} ({before.status})"
