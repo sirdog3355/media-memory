@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Features
+- Update on Debian, Ubuntu and Mint with `apt upgrade`, from a signed package repository. ( PR [#24](https://github.com/sirdog3355/media-memory/pull/24) )
 
 ### Changes
 
