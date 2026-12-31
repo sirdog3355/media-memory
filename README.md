@@ -41,6 +41,18 @@ Rewatch the ending before continuing
 
 Media Memory runs on Linux.
 
+### Debian, Ubuntu, Mint
+
+Add the repository once, then install:
+
+```
+sudo wget -qO /etc/apt/sources.list.d/media-memory.sources https://sirdog3355.github.io/media-memory/deb/media-memory.sources
+sudo apt update
+sudo apt install media-memory
+```
+
+New versions then arrive with `sudo apt update` and `sudo apt upgrade`, like the rest of your system. This needs Debian 12, Ubuntu 22.04, Mint 21 or newer.
+
 ### Fedora, RHEL, Rocky
 
 Add the repository once, then install:
@@ -61,16 +73,15 @@ sudo zypper install media-memory
 
 New versions then arrive with `sudo zypper update`.
 
-### Debian, Ubuntu, Arch
+### Arch, Manjaro
 
-Download the package for your distribution from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. Each comes in a 64-bit Intel/AMD version (`amd64` or `x86_64`) and an ARM version (`arm64` or `aarch64`).
+Download the package from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. It comes in a 64-bit Intel/AMD version (`x86_64`) and an ARM version (`aarch64`).
 
-| Distribution | Command |
-|---|---|
-| Debian, Ubuntu, Mint | `sudo apt install ./media-memory_*.deb` |
-| Arch, Manjaro | `sudo pacman -U ./media-memory-*.pkg.tar.zst` |
+```
+sudo pacman -U ./media-memory-*.pkg.tar.zst
+```
 
-These packages are not signed. To update, download and install the newer package.
+The Arch package is not signed. To update, download and install the newer package.
 
 ### Other distributions
 
@@ -141,9 +152,9 @@ uv run ruff format
 
 `uv run mm` uses your real data unless you set `MEDIA_MEMORY_DB`.
 
-`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through the RPM repository.
+`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through a package repository.
 
-To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes. It also signs the RPMs with the `RPM_SIGNING_KEY` secret and updates the repository on GitHub Pages.
+To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages.
 
 ## License
 
