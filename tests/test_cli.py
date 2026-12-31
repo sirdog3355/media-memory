@@ -89,7 +89,21 @@ def test_movie(mm):
     mm("add", "Blade Runner", "-t", "movie")
     assert "Stopped at 1:12:30" in mm("at", "blade", "--time", "1:12:30")
     mm("done", "blade")
-    assert "Watched" in mm("show", "blade")
+    shown = mm("show", "blade")
+    assert "Blade Runner · Movie · Done\nLast interaction on" in shown
+    assert "Watched" in mm("list")
+
+
+def test_show_leaves_out_position_only_when_done_without_one(mm):
+    mm("add", "Dune", "-t", "book")
+    assert "Not started" in mm("show", "dune")
+    mm("done", "dune")
+    assert "Dune · Book · Done\nLast interaction on" in mm("show", "dune")
+    mm("add", "Alien", "-t", "movie", "--time", "1:00:00", "--status", "done")
+    assert "Alien · Movie · Done\nLast interaction on" in mm("show", "alien")
+    mm("add", "Breaking Bad", "-t", "tv", "-s", "5", "-e", "16")
+    mm("done", "breaking")
+    assert "Done\nSeason 5, Episode 16\n" in mm("show", "breaking")
 
 
 def test_undo(mm):
@@ -143,7 +157,7 @@ def test_change_the_date(mm):
 def test_add_on_another_day(mm):
     added = mm("add", "Tulsa King", "-t", "tv", "-s", "4", "-e", "0", "--date", "2020-03-05")
     assert "Season 4, Episode 0 · March 05, 2020 (" in added
-    assert "Last interaction: March 05, 2020 (" in mm("show", "tulsa")
+    assert "Last interaction on March 05, 2020 (" in mm("show", "tulsa")
     mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2 days ago")
     assert "(2 days ago)" in mm("show", "dune")
 
