@@ -1,6 +1,28 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<p align="center">
+  <img src="assets/icon.svg" width="200" height="200" alt="Media Memory logo">
+</p>
 
-# Media Memory
+<h1 align="center">Media Memory</h1>
+
+<p align="center">
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11+-blue?logo=python" alt="Python 3.11+"></a>
+  <a href="https://typer.tiangolo.com/"><img src="https://img.shields.io/badge/typer-0.35+-blueviolet?logo=typer" alt="Typer 0.35+"></a>
+</p>
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green" alt="License: AGPL-3.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsirdog3355%2Fmedia-memory%2Fmain%2Fpyproject.toml&query=project.version&prefix=v&label=version&color=blue" alt="Current version"></a>
+  <a href="https://github.com/sirdog3355/media-memory/issues"><img src="https://img.shields.io/github/issues/sirdog3355/media-memory?color=blue" alt="Open issues"></a>
+</p>
+<br>
+<p align="center">
+  <a href="https://www.aihonestybadge.com"><img src="https://www.aihonestybadge.com/badges/ai-assisted-large.svg" alt="AI Assisted"></a>
+</p>
+<p align="center">
+  <i>AI writes most, if not all, of the code in this project. Humans test it, and humans are responsible for the result.</i>
+</p>
+<br>
+
+## About
 
 A command-line tool that answers one question: **where was I?** It keeps your place in TV shows, anime, movies, manga, comics and books, and remembers when you last touched each one.
 
@@ -20,10 +42,25 @@ Rewatch the ending before continuing
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/) and a copy of this repository. From inside it, run:
+Media Memory runs on Linux.
+
+Download the package for your distribution from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. Each comes in a 64-bit Intel/AMD version (`amd64` or `x86_64`) and an ARM version (`arm64` or `aarch64`).
+
+| Distribution | Command |
+|---|---|
+| Debian, Ubuntu, Mint | `sudo apt install ./media-memory_*.deb` |
+| Fedora, RHEL, Rocky | `sudo dnf install ./media-memory-*.rpm` |
+| openSUSE | `sudo zypper install --allow-unsigned-rpm ./media-memory-*.rpm` |
+| Arch, Manjaro | `sudo pacman -U ./media-memory-*.pkg.tar.zst` |
+
+The packages are not signed. To update, download and install the newer package.
+
+### Other distributions
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads), then run:
 
 ```
-uv tool install .
+uv tool install git+https://github.com/sirdog3355/media-memory
 ```
 
 ## Use
@@ -84,6 +121,10 @@ uv run ruff format
 ```
 
 `uv run mm` uses your real data unless you set `MEDIA_MEMORY_DB`.
+
+`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker.
+
+To release, set the version in `pyproject.toml`, run `uv lock`, update `CHANGELOG.md`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages.
 
 ## License
 

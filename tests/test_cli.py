@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from media_memory import dates
-from media_memory.cli import app
+from media_memory.cli import app, editor_environment
 
 
 @pytest.fixture
@@ -121,7 +121,7 @@ def test_note_editor(mm, tmp_path, monkeypatch):
     script.write_text(
         "import sys, pathlib\np = pathlib.Path(sys.argv[1])\np.write_text(p.read_text() + ' more')"
     )
-    monkeypatch.setenv("VISUAL", f"'{sys.executable}' '{script}'")
+    monkeypatch.setenv("VISUAL", f'"{sys.executable}" "{script}"')
     mm("add", "Dune", "-t", "book")
     mm("note", "add", "dune", "some")
     assert "some more" in mm("note", "edit", "1")
@@ -152,6 +152,15 @@ def test_bad_dates_change_nothing(mm, day):
     mm("done", "dune", "--on", day, code=1)
     mm("date", "dune", day, code=1)
     assert "Active" in mm("show", "dune")
+
+
+@pytest.mark.parametrize("original", ["/users/own", None])
+def test_packaged_app_hides_its_libraries_from_the_editor(monkeypatch, original):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/lib/media-memory/_internal")
+    if original:
+        monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", original)
+    assert editor_environment().get("LD_LIBRARY_PATH") == original
 
 
 def test_rename_and_delete(mm, db):
