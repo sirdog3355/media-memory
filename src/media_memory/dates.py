@@ -1,6 +1,9 @@
 """Timestamps are stored in UTC and shown as local calendar dates."""
 
-from datetime import UTC, date, datetime
+import re
+from datetime import UTC, date, datetime, time, timedelta
+
+from media_memory.errors import MediaMemoryError
 
 MONTHS = (
     "January February March April May June July August September October November December"
@@ -9,6 +12,32 @@ MONTHS = (
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def parse(text: str) -> str:
+    """Turn a day the user typed into a timestamp."""
+    wanted = " ".join(text.lower().split())
+    today = datetime.now().astimezone().date()
+    days_ago = re.fullmatch(r"([0-9]+) days? ago", wanted)
+    try:
+        if wanted == "today":
+            day = today
+        elif wanted == "yesterday":
+            day = today - timedelta(days=1)
+        elif days_ago:
+            day = today - timedelta(days=int(days_ago[1]))
+        else:
+            day = datetime.strptime(wanted, "%Y-%m-%d").date()
+        if day > today:
+            raise MediaMemoryError(f"{day} is in the future.")
+        if day == today:
+            return now()
+        # Noon keeps the same calendar date if the time zone later shifts by a few hours.
+        return datetime.combine(day, time(12)).astimezone(UTC).isoformat(timespec="seconds")
+    except (ValueError, OverflowError) as error:
+        raise MediaMemoryError(
+            f"'{text}' is not a date. Use 2026-12-29, yesterday or '2 days ago'."
+        ) from error
 
 
 def ago(then: date, today: date) -> str:
