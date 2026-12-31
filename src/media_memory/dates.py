@@ -1,0 +1,34 @@
+"""Timestamps are stored in UTC and shown as local calendar dates."""
+
+from datetime import UTC, date, datetime
+
+MONTHS = (
+    "January February March April May June July August September October November December"
+).split()
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def ago(then: date, today: date) -> str:
+    """Describe the time between two dates in whole days, months or years."""
+    days = (today - then).days
+    if days <= 0:
+        return "today"
+    if days == 1:
+        return "yesterday"
+    months = (today.year - then.year) * 12 + today.month - then.month
+    if today.day < then.day:
+        months -= 1
+    if months < 1:
+        return f"{days} days ago"
+    count, unit = (months, "month") if months < 12 else (months // 12, "year")
+    return f"{count} {unit}{'' if count == 1 else 's'} ago"
+
+
+def describe(timestamp: str, today: date | None = None) -> str:
+    """Format a stored timestamp, e.g. ``December 28, 2026 (3 days ago)``."""
+    then = datetime.fromisoformat(timestamp).astimezone().date()
+    today = today or datetime.now().astimezone().date()
+    return f"{MONTHS[then.month - 1]} {then.day:02d}, {then.year} ({ago(then, today)})"
