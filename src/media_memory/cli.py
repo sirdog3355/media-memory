@@ -151,6 +151,7 @@ def main(
         typer.Option("--version", callback=show_version, is_eager=True, help="Show the version."),
     ] = False,
 ) -> None:
+    dates.precise()  # Report a bad setting now, before a command changes anything.
     ctx.obj = store = Store(default_path())
     ctx.call_on_close(store.close)
     if ctx.invoked_subcommand is None:
