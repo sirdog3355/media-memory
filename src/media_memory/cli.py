@@ -207,7 +207,9 @@ def main(
         typer.Option("--version", callback=show_version, is_eager=True, help="Show the version."),
     ] = False,
 ) -> None:
-    dates.precise()  # Report a bad setting now, before a command changes anything.
+    # Report bad settings now, before a command changes anything.
+    dates.precise()
+    dates.finishing_sets_today()
     ctx.obj = store = Store(default_path())
     ctx.call_on_close(store.close)
     if ctx.invoked_subcommand is None:
@@ -354,7 +356,10 @@ def done(
     title: Title,
     on: Annotated[str | None, typer.Option("--on", help=f"The day you finished. {Day}")] = None,
 ) -> None:
-    """Mark a title as finished. Its date stays the same unless you use --on."""
+    """Mark a title as finished.
+
+    Its date stays the same unless you use --on or set MEDIA_MEMORY_FINISH_DATE=today.
+    """
     set_status(ctx.obj, title, Status.DONE, on)
 
 
@@ -363,8 +368,14 @@ def set_status(store: Store, title: str, new_status: Status, day: str | None = N
     # A finished movie should not come back later as "Stopped at 1:12:30".
     finished_movie = entry.type is MediaType.MOVIE and new_status is Status.DONE
     position: Position = {} if finished_movie else entry.position
-    # Only progress changes the date, unless the user gives one.
-    when = entry.last_interaction if day is None else dates.parse(day)
+    # Setting the status it already has is not finishing it again.
+    finished = new_status in (Status.DONE, Status.DROPPED) and new_status is not entry.status
+    if day is not None:
+        when = dates.parse(day)
+    elif finished and dates.finishing_sets_today():
+        when = dates.now()
+    else:
+        when = entry.last_interaction
     entry = store.update(entry, new_status, position, when)
     parts = [entry.status.capitalize()]
     if day is not None:

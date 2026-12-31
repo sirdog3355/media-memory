@@ -161,6 +161,7 @@ All of it is optional. Use these options with `mm add` or `mm meta`:
 
 - Dates can be `2026-12-29`, `today`, `yesterday`, `"2 days ago"`, or `none` for no date. The next change to your progress sets a date again.
 - "Last interaction" changes when your progress does, or when you set it with `mm date`, `mm done --on` or `mm add --date`. Changing only the status keeps the date. Notes keep their own dates.
+- To date titles today when you mark them `done` or `dropped`, set the environment variable `MEDIA_MEMORY_FINISH_DATE=today`. The default is `keep`. `mm done --on` works with either.
 - Relative dates are rounded down, such as `1 year ago`. Set the environment variable `MEDIA_MEMORY_DATES=precise` to see `1 year, 2 months, 5 days ago` instead.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 

@@ -17,6 +17,7 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("MEDIA_MEMORY_DB", str(path))
     monkeypatch.setenv("COLUMNS", "200")
     monkeypatch.delenv("MEDIA_MEMORY_DATES", raising=False)
+    monkeypatch.delenv("MEDIA_MEMORY_FINISH_DATE", raising=False)
     return path
 
 
@@ -267,6 +268,30 @@ def test_only_progress_changes_the_date(mm):
     assert "No date" in mm("show", "dune")
     mm("done", "dune", "--on", "today")
     assert "(today)" in mm("show", "dune")
+
+
+def test_finishing_can_set_today(mm, monkeypatch):
+    monkeypatch.setenv("MEDIA_MEMORY_FINISH_DATE", "today")
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
+    for args in (("done", "dune"), ("status", "dune", "done"), ("status", "dune", "dropped")):
+        mm("status", "dune", "paused")
+        assert "March 05, 2020" in mm("show", "dune")
+        mm(*args)
+        assert "(today)" in mm("show", "dune")
+        mm("date", "dune", "2020-03-05")
+        # It already has this status, so nothing was finished.
+        mm(*args)
+        assert "March 05, 2020" in mm("show", "dune")
+    mm("done", "dune", "--on", "2021-03-05")
+    assert "March 05, 2021" in mm("show", "dune")
+
+
+def test_unknown_finish_date_setting_changes_nothing(mm, monkeypatch):
+    mm("add", "Dune", "-t", "book")
+    monkeypatch.setenv("MEDIA_MEMORY_FINISH_DATE", "now")
+    assert "Use keep or today" in mm("done", "dune", code=1)
+    monkeypatch.delenv("MEDIA_MEMORY_FINISH_DATE")
+    assert "Planned" in mm("show", "dune")
 
 
 def test_no_date(mm):

@@ -57,6 +57,14 @@ def precise() -> bool:
     return style == "precise"
 
 
+def finishing_sets_today() -> bool:
+    """Whether the user wants titles they finish or drop to get today's date."""
+    choice = os.environ.get("MEDIA_MEMORY_FINISH_DATE") or "keep"
+    if choice not in ("keep", "today"):
+        raise MediaMemoryError(f"MEDIA_MEMORY_FINISH_DATE is '{choice}'. Use keep or today.")
+    return choice == "today"
+
+
 def ago(then: date, today: date, exact: bool = False) -> str:
     """Describe the time between two dates.
 
