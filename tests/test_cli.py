@@ -34,7 +34,7 @@ def test_first_run_suggests_adding(mm):
 def test_next_records_when_it_happened(mm, monkeypatch):
     monkeypatch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
     mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
-    assert "Last interaction: March 05, 2020 (" in mm("show", "severance")
+    assert "Last interaction on March 05, 2020 (" in mm("show", "severance")
     assert "years ago)" in mm("search", "sever")
     monkeypatch.undo()
 
@@ -52,7 +52,7 @@ def test_notes_do_not_count_as_an_interaction(mm, monkeypatch):
         patch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
         mm("add", "Severance", "--type", "tv")
     mm("note", "add", "severance", "hello")
-    assert "Last interaction: March 05, 2020" in mm("show", "severance")
+    assert "Last interaction on March 05, 2020" in mm("show", "severance")
 
 
 def test_plain_mm_shows_only_active(mm):
@@ -90,7 +90,7 @@ def test_movie(mm):
     assert "Stopped at 1:12:30" in mm("at", "blade", "--time", "1:12:30")
     mm("done", "blade")
     shown = mm("show", "blade")
-    assert "Blade Runner · Movie · Done\nLast interaction:" in shown
+    assert "Blade Runner · Movie · Done\nLast interaction on" in shown
     assert "Watched" in mm("list")
 
 
@@ -98,9 +98,9 @@ def test_show_leaves_out_position_only_when_done_without_one(mm):
     mm("add", "Dune", "-t", "book")
     assert "Not started" in mm("show", "dune")
     mm("done", "dune")
-    assert "Dune · Book · Done\nLast interaction:" in mm("show", "dune")
+    assert "Dune · Book · Done\nLast interaction on" in mm("show", "dune")
     mm("add", "Alien", "-t", "movie", "--time", "1:00:00", "--status", "done")
-    assert "Alien · Movie · Done\nLast interaction:" in mm("show", "alien")
+    assert "Alien · Movie · Done\nLast interaction on" in mm("show", "alien")
     mm("add", "Breaking Bad", "-t", "tv", "-s", "5", "-e", "16")
     mm("done", "breaking")
     assert "Done\nSeason 5, Episode 16\n" in mm("show", "breaking")
@@ -154,6 +154,14 @@ def test_change_the_date(mm):
     assert "(today)" in mm("show", "doomsday")
 
 
+def test_add_on_another_day(mm):
+    added = mm("add", "Tulsa King", "-t", "tv", "-s", "4", "-e", "0", "--date", "2020-03-05")
+    assert "Season 4, Episode 0 · March 05, 2020 (" in added
+    assert "Last interaction on March 05, 2020 (" in mm("show", "tulsa")
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2 days ago")
+    assert "(2 days ago)" in mm("show", "dune")
+
+
 def test_done_on_another_day(mm):
     mm("add", "Doomsday", "-t", "movie", "--time", "1:12")
     assert "Done · March 05, 2020 (" in mm("done", "doomsday", "--on", "2020-03-05")
@@ -165,6 +173,8 @@ def test_bad_dates_change_nothing(mm, day):
     mm("add", "Dune", "-t", "book", "-c", "3")
     mm("done", "dune", "--on", day, code=1)
     mm("date", "dune", day, code=1)
+    mm("add", "Saga", "-t", "comic", "--date", day, code=1)
+    assert "Saga" not in mm("list")
     assert "Active" in mm("show", "dune")
 
 

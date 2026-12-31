@@ -199,7 +199,14 @@ class Store:
                 raise MediaMemoryError(f"{entry.title} ({media_type.label}) is already here.")
         return title
 
-    def add(self, title: str, media_type: MediaType, status: Status, position: Position) -> Entry:
+    def add(
+        self,
+        title: str,
+        media_type: MediaType,
+        status: Status,
+        position: Position,
+        when: str | None = None,
+    ) -> Entry:
         title = self._check_title(title, media_type)
         now = dates.now()
         with self.db:
@@ -208,7 +215,7 @@ class Store:
                 " VALUES (?, ?, ?, ?, ?)",
                 (_uid(), title, media_type, now, now),
             ).lastrowid
-            self._add_event(media_id, status, position, now)
+            self._add_event(media_id, status, position, when or now)
         return self.get(media_id)
 
     def update(
