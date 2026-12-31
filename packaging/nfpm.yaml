@@ -6,7 +6,7 @@ section: utils
 maintainer: sirdog3355 <205114685+sirdog3355@users.noreply.github.com>
 description: Remembers where you were in your shows, movies, manga, comics and books.
 homepage: https://github.com/sirdog3355/media-memory
-license: AGPL-3.0-only
+license: MIT
 
 contents:
   - src: build/app/mm/
