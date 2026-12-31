@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Remove the date of a title with `mm date dune none`. `mm done --on` and `mm add --date` also accept `none`. ( PR [#36](https://github.com/sirdog3355/media-memory/pull/36) )
 
 ### Changes
+- The date of a title only changes when you add it or your progress changes. `mm status` and `mm done` now keep it, so use `mm done --on today` to change it as you finish. Set `MEDIA_MEMORY_FINISH_DATE=today` to always use today's date for titles you mark `done` or `dropped`. ( PR [#37](https://github.com/sirdog3355/media-memory/pull/37) )
 
 ### Bugs
 
