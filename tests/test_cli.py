@@ -1,11 +1,13 @@
 import json
 import sqlite3
 import sys
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
-from media_memory import dates
+from media_memory import dates, store
 from media_memory.cli import app, editor_environment
 
 
@@ -292,3 +294,108 @@ def test_newer_database_is_refused(mm, db):
     connection.execute("PRAGMA user_version = 99")
     connection.close()
     assert "newer version" in mm("list", code=1)
+
+
+# Upgrades
+
+
+@pytest.fixture
+def old_db(db):
+    """A database made by v0.1.0."""
+    db.parent.mkdir()
+    dump = Path(__file__).with_name("data") / "v0.1.0.sql"
+    with closing(sqlite3.connect(db)) as connection:
+        connection.executescript(dump.read_text(encoding="utf-8"))
+    return db
+
+
+def set_upgrades(monkeypatch, *steps):
+    monkeypatch.setattr(store, "UPGRADES", steps)
+    monkeypatch.setattr(store, "SCHEMA_VERSION", 1 + len(steps))
+
+
+def read(path, query):
+    with closing(sqlite3.connect(path)) as connection:
+        return connection.execute(query).fetchall()
+
+
+def contents(path):
+    tables = ("media", "events", "notes", "tombstones")
+    return {table: read(path, f"SELECT * FROM {table} ORDER BY 1") for table in tables}
+
+
+ADD_COLUMN = ("ALTER TABLE media ADD COLUMN extra TEXT",)
+# Replaces a table that others refer to, and needs the step before it.
+REPLACE_TABLE = (
+    "CREATE TABLE new_media (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE,"
+    " title TEXT NOT NULL, type TEXT NOT NULL, created_at TEXT NOT NULL,"
+    " updated_at TEXT NOT NULL, extra TEXT NOT NULL)",
+    "INSERT INTO new_media SELECT id, uid, title, type, created_at, updated_at,"
+    " COALESCE(extra, 'none') FROM media",
+    "DROP TABLE media",
+    "ALTER TABLE new_media RENAME TO media",
+)
+
+
+def test_old_database_is_upgraded_and_keeps_everything(mm, old_db, monkeypatch):
+    before = contents(old_db)
+    set_upgrades(monkeypatch, ADD_COLUMN, REPLACE_TABLE)
+
+    shown = mm("show", "severance")
+    assert "Season 2, Episode 5" in shown and "What's in the goat room?" in shown
+
+    after = contents(old_db)
+    assert after.pop("media") == [(*row, "none") for row in before["media"]]
+    assert after == {table: rows for table, rows in before.items() if table != "media"}
+    assert read(old_db, "PRAGMA user_version") == [(3,)]
+    assert "Season 2, Episode 4" in mm("undo", "severance")
+
+    # The copy is the database as it was, and later commands do not make another.
+    [backup] = old_db.parent.glob("*.bak")
+    assert backup.name == "media.db.v1.bak"
+    assert contents(backup) == before
+    assert read(backup, "PRAGMA user_version") == [(1,)]
+
+
+def test_failed_upgrade_changes_nothing(mm, old_db, monkeypatch):
+    before = contents(old_db)
+    set_upgrades(monkeypatch, ADD_COLUMN, ("DELETE FROM notes", "SELECT * FROM missing"))
+    assert "left as it was" in mm("list", code=1)
+    assert contents(old_db) == before
+    assert read(old_db, "PRAGMA user_version") == [(1,)]
+    assert list(old_db.parent.iterdir()) == [old_db]
+
+
+def test_upgrade_that_orphans_rows_is_refused(mm, old_db, monkeypatch):
+    before = contents(old_db)
+    set_upgrades(monkeypatch, ("DELETE FROM media WHERE title = 'Dune'",))
+    assert "left as it was" in mm("list", code=1)
+    assert contents(old_db) == before
+
+
+def test_upgrade_keeps_an_earlier_backup(mm, old_db, monkeypatch):
+    earlier = old_db.with_name("media.db.v1.bak")
+    earlier.write_text("earlier")
+    set_upgrades(monkeypatch, ADD_COLUMN)
+    mm("list")
+    assert earlier.read_text() == "earlier"
+    assert old_db.with_name("media.db.v1.2.bak").exists()
+
+
+def test_new_and_upgraded_databases_have_the_same_tables(mm, old_db, tmp_path, monkeypatch):
+    def schema(path):
+        names = read(path, "SELECT type, name, tbl_name FROM sqlite_master")
+        columns = {
+            name: {column[1:] for column in read(path, f"PRAGMA table_info({name})")}
+            for kind, name, _ in names
+            if kind == "table"
+        }
+        return set(names), columns
+
+    mm("list")
+    new_db = tmp_path / "new.db"
+    monkeypatch.setenv("MEDIA_MEMORY_DB", str(new_db))
+    mm("list")
+    assert schema(new_db) == schema(old_db)
+    assert read(new_db, "PRAGMA user_version") == read(old_db, "PRAGMA user_version")
+    assert not list(tmp_path.glob("*.bak"))

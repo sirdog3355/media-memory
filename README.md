@@ -138,6 +138,8 @@ Each note is stamped with where you were when you wrote it.
 
 Everything is in one SQLite file, `~/.local/share/media-memory/media.db`. Set `MEDIA_MEMORY_DB` to use a different file.
 
+When a new version of Media Memory needs to change this file, it does so by itself the next time you run `mm`. It first saves a copy of the old one next to it, such as `media.db.v1.bak`, which you can delete once everything looks right.
+
 Do not put that file in a Syncthing or Dropbox folder. If two machines change it before syncing, one set of changes is lost. Syncing between machines may come in a later version.
 
 ## Develop

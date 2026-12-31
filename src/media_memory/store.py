@@ -7,13 +7,19 @@ means the highest id.
 
 Rows have random ``uid``s and removals leave a row in ``tombstones``. Nothing reads
 these yet; they exist so that syncing between machines can be added later.
+
+To change the schema, edit ``SCHEMA`` for new databases and append a step to ``UPGRADES``
+for existing ones. Both must lead to the same tables.
 """
 
+import itertools
 import json
 import os
+import shutil
 import sqlite3
 import unicodedata
 import uuid
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,7 +27,11 @@ from media_memory import dates
 from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType, Position, Status, describe
 
-SCHEMA_VERSION = 1
+# The SQL statements of each step, in order. The first step goes from version 1 to 2, the
+# next from 2 to 3, and so on. Never change a released step: some databases already had it.
+UPGRADES: tuple[tuple[str, ...], ...] = ()
+
+SCHEMA_VERSION = 1 + len(UPGRADES)
 
 SCHEMA = """
 CREATE TABLE media (
@@ -103,13 +113,30 @@ def _uid() -> str:
     return str(uuid.uuid4())
 
 
+def _new_backup_file(path: Path, version: int) -> Path:
+    """Create an empty file such as ``media.db.v1.bak``, never replacing an earlier copy."""
+    for number in itertools.count(1):
+        suffix = f".v{version}.bak" if number == 1 else f".v{version}.{number}.bak"
+        backup = path.with_name(path.name + suffix)
+        try:
+            backup.touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            continue
+        return backup
+
+
+def _copy_database(source: Path, target: Path) -> None:
+    shutil.copymode(source, target)
+    with closing(sqlite3.connect(source)) as old, closing(sqlite3.connect(target)) as new:
+        old.backup(new)
+
+
 class Store:
     def __init__(self, path: Path):
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             self.db = sqlite3.connect(path)
             self.db.row_factory = sqlite3.Row
-            self.db.execute("PRAGMA foreign_keys = ON")
             version = self.db.execute("PRAGMA user_version").fetchone()[0]
         except (OSError, sqlite3.Error) as error:
             raise MediaMemoryError(f"Cannot open the database at {path}: {error}") from error
@@ -122,6 +149,38 @@ class Store:
             self.db.executescript(
                 f"BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
             )
+        elif version < SCHEMA_VERSION:
+            self._upgrade(path)
+        self.db.execute("PRAGMA foreign_keys = ON")
+
+    def _upgrade(self, path: Path) -> None:
+        """Bring an older database up to date, leaving a copy of the old one next to it."""
+        backup = None
+        try:
+            # Otherwise a step that replaces a table would delete the rows that refer to it.
+            # This has no effect inside a transaction, so it has to come first.
+            self.db.execute("PRAGMA foreign_keys = OFF")
+            self.db.execute("BEGIN IMMEDIATE")
+            # Another command may have done the upgrade while this one waited for the lock.
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if version < SCHEMA_VERSION:
+                backup = _new_backup_file(path, version)
+                _copy_database(path, backup)
+                for step in UPGRADES[version - 1 :]:
+                    for statement in step:
+                        self.db.execute(statement)
+                if self.db.execute("PRAGMA foreign_key_check").fetchone():
+                    raise sqlite3.IntegrityError("some rows lost the title they belong to")
+                self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.db.commit()
+        except (OSError, sqlite3.Error) as error:
+            # Closing rolls back, so the database is as it was and needs no copy.
+            self.close()
+            if backup:
+                backup.unlink(missing_ok=True)
+            raise MediaMemoryError(
+                f"Cannot upgrade the database at {path}, so it was left as it was: {error}"
+            ) from error
 
     def close(self) -> None:
         self.db.close()
