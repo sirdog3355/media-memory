@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Group titles of any type, such as the books in a series, with `mm group`, and put them in order if you like. A title can be in several groups. ( PR [#31](https://github.com/sirdog3355/media-memory/pull/31) )
 
 ### Changes
+- Lists have a line between the column names and the titles. ( PR [#33](https://github.com/sirdog3355/media-memory/pull/33) )
 
 ### Bugs
 
