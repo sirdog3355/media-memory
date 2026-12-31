@@ -1,6 +1,25 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<p align="center">
+  <img src="assets/icon.svg" width="200" height="200" alt="Media Memory logo">
+</p>
 
-# Media Memory
+<h1 align="center">Media Memory</h1>
+
+<p align="center">
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11+-blue?logo=python" alt="Python 3.11+"></a>
+  <a href="https://typer.tiangolo.com/"><img src="https://img.shields.io/badge/typer-0.35+-blueviolet?logo=typer" alt="Typer 0.35+"></a>
+  <a href="https://www.aihonestybadge.com"><img src="https://www.aihonestybadge.com/badges/ai-assisted-small.svg" alt="AI Assisted"></a>
+</p>
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsirdog3355%2Fmedia-memory%2Fmain%2Fpyproject.toml&query=project.version&prefix=v&label=version&color=blue" alt="Current version"></a>
+  <a href="https://github.com/sirdog3355/media-memory/issues"><img src="https://img.shields.io/github/issues/sirdog3355/media-memory?color=blue" alt="Open issues"></a>
+</p>
+<p align="center">
+  <i>AI writes most of the code. Humans come up with the ideas, set the requirements, decide what goes in, and test it.</i>
+</p>
+<br>
+
+## About
 
 A command-line tool that answers one question: **where was I?** It keeps your place in TV shows, anime, movies, manga, comics and books, and remembers when you last touched each one.
 
@@ -20,10 +39,25 @@ Rewatch the ending before continuing
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/) and a copy of this repository. From inside it, run:
+Media Memory runs on Linux.
+
+Download the package for your distribution from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. Each comes in a 64-bit Intel/AMD version (`amd64` or `x86_64`) and an ARM version (`arm64` or `aarch64`).
+
+| Distribution | Command |
+|---|---|
+| Debian, Ubuntu, Mint | `sudo apt install ./media-memory_*.deb` |
+| Fedora, RHEL, Rocky | `sudo dnf install ./media-memory-*.rpm` |
+| openSUSE | `sudo zypper install --allow-unsigned-rpm ./media-memory-*.rpm` |
+| Arch, Manjaro | `sudo pacman -U ./media-memory-*.pkg.tar.zst` |
+
+The packages are not signed. To update, download and install the newer package.
+
+### Other distributions
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads), then run:
 
 ```
-uv tool install .
+uv tool install git+https://github.com/sirdog3355/media-memory
 ```
 
 ## Use
@@ -37,12 +71,13 @@ uv tool install .
 | `mm next severance --season` | Start the next season (`--volume` for manga and comics) |
 | `mm at dune --chapter 14 --page 212` | Set exactly where you are |
 | `mm at "blade runner" --time 1:12:30` | Save your place in a movie |
-| `mm done dune` | Mark as finished |
+| `mm done dune` | Mark as finished. Add `--on yesterday` if it was another day |
+| `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
 | `mm show dune` | Show one title with its notes |
 | `mm list` | List everything. Filter with `--type` and `--status` |
 | `mm search dune` | Search titles and notes |
-| `mm undo` | Take back the last progress or status change |
+| `mm undo` | Take back the last progress, status or date change |
 | `mm rename dune "Dune Messiah"` | Change a title |
 | `mm delete dune` | Delete a title and its notes |
 | `mm export --format csv` | Export as JSON (the default) or CSV |
@@ -62,7 +97,8 @@ Each note is stamped with where you were when you wrote it.
 
 ### Good to know
 
-- "Last interaction" changes when your progress or status does. Notes keep their own dates.
+- Dates can be `2026-12-29`, `today`, `yesterday` or `"2 days ago"`.
+- "Last interaction" changes when your progress or status does, or when you set it with `mm date`. Notes keep their own dates.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 
 ## Your data
@@ -83,8 +119,12 @@ uv run ruff format
 
 `uv run mm` uses your real data unless you set `MEDIA_MEMORY_DB`.
 
+`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker.
+
+To release, set the version in `pyproject.toml`, run `uv lock`, update `CHANGELOG.md`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages.
+
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
+[MIT License](LICENSE)
 
 Created in [T3 Code](https://t3.codes).

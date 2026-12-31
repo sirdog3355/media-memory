@@ -2,6 +2,8 @@
 
 Every progress or status change is a row in ``events`` holding the full state after
 the change. An entry's current state is its newest event, so undo removes that event.
+Changing a date adds an event too. Event dates can be in the past, so "newest" always
+means the highest id.
 
 Rows have random ``uid``s and removals leave a row in ``tombstones``. Nothing reads
 these yet; they exist so that syncing between machines can be added later.
@@ -132,7 +134,7 @@ class Store:
             SELECT m.id, m.title, m.type, e.status, e.position, e.created_at
             FROM media m
             JOIN events e ON e.id = (SELECT MAX(id) FROM events WHERE media_id = m.id)
-            ORDER BY e.id DESC
+            ORDER BY e.created_at DESC, e.id DESC
             """
         )
         return [
@@ -209,9 +211,11 @@ class Store:
             self._add_event(media_id, status, position, now)
         return self.get(media_id)
 
-    def update(self, entry: Entry, status: Status, position: Position) -> Entry:
+    def update(
+        self, entry: Entry, status: Status, position: Position, when: str | None = None
+    ) -> Entry:
         with self.db:
-            self._add_event(entry.id, status, position, dates.now())
+            self._add_event(entry.id, status, position, when or dates.now())
         return self.get(entry.id)
 
     def _add_event(self, media_id: int, status: Status, position: Position, now: str) -> None:
@@ -235,9 +239,13 @@ class Store:
 
     def undo(self, entry: Entry | None = None) -> tuple[Entry, Entry]:
         """Take back the newest change, of one entry or of all. Returns (before, after)."""
-        entry = entry or next(iter(self.entries()), None)
         if entry is None:
-            raise MediaMemoryError("There is nothing to undo.")
+            newest = self.db.execute(
+                "SELECT media_id FROM events ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if newest is None:
+                raise MediaMemoryError("There is nothing to undo.")
+            entry = self.get(newest["media_id"])
         events = self.db.execute(
             "SELECT id FROM events WHERE media_id = ? ORDER BY id DESC LIMIT 2", (entry.id,)
         ).fetchall()

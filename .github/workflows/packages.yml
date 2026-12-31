@@ -1,0 +1,66 @@
+name: Linux packages
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            nfpm_sha256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+            images: debian:12 ubuntu:22.04 fedora:latest rockylinux/rockylinux:9 opensuse/leap:15.6 archlinux:latest
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            nfpm_sha256: c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
+            # Arch Linux publishes no ARM image.
+            images: debian:12 ubuntu:22.04 fedora:latest rockylinux/rockylinux:9 opensuse/leap:15.6
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+      - name: Install nfpm
+        env:
+          VERSION: 2.49.2
+        run: |
+          curl -fsSLo nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v$VERSION/nfpm_${VERSION}_Linux_${{ matrix.arch }}.tar.gz"
+          echo "${{ matrix.nfpm_sha256 }}  nfpm.tar.gz" | sha256sum --check
+          sudo tar xzf nfpm.tar.gz -C /usr/local/bin nfpm
+      - run: packaging/build.sh
+      - name: Try the packages on real distributions
+        run: for image in ${{ matrix.images }}; do packaging/test.sh "$image"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

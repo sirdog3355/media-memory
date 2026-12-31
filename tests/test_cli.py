@@ -6,7 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from media_memory import dates
-from media_memory.cli import app
+from media_memory.cli import app, editor_environment
 
 
 @pytest.fixture
@@ -121,10 +121,46 @@ def test_note_editor(mm, tmp_path, monkeypatch):
     script.write_text(
         "import sys, pathlib\np = pathlib.Path(sys.argv[1])\np.write_text(p.read_text() + ' more')"
     )
-    monkeypatch.setenv("VISUAL", f"'{sys.executable}' '{script}'")
+    monkeypatch.setenv("VISUAL", f'"{sys.executable}" "{script}"')
     mm("add", "Dune", "-t", "book")
     mm("note", "add", "dune", "some")
     assert "some more" in mm("note", "edit", "1")
+
+
+def test_change_the_date(mm):
+    mm("add", "Doomsday", "-t", "movie", "--status", "done")
+    mm("add", "Dune", "-t", "book", "-c", "3")
+    assert "(2 days ago)" in mm("date", "doomsday", "2 days ago")
+    shown = mm("show", "doomsday")
+    assert "Done" in shown and "(2 days ago)" in shown
+    listed = mm("list")
+    assert listed.index("Dune") < listed.index("Doomsday")
+    # The date was the last thing changed, though it is not the most recent date.
+    assert "Doomsday: back to" in mm("undo")
+    assert "(today)" in mm("show", "doomsday")
+
+
+def test_done_on_another_day(mm):
+    mm("add", "Doomsday", "-t", "movie", "--time", "1:12")
+    assert "Done · March 05, 2020 (" in mm("done", "doomsday", "--on", "2020-03-05")
+    assert "March 05, 2020" in mm("show", "doomsday")
+
+
+@pytest.mark.parametrize("day", ["9999-01-01", "2026-02-30", "soon", "", "9999999999 days ago"])
+def test_bad_dates_change_nothing(mm, day):
+    mm("add", "Dune", "-t", "book", "-c", "3")
+    mm("done", "dune", "--on", day, code=1)
+    mm("date", "dune", day, code=1)
+    assert "Active" in mm("show", "dune")
+
+
+@pytest.mark.parametrize("original", ["/users/own", None])
+def test_packaged_app_hides_its_libraries_from_the_editor(monkeypatch, original):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/lib/media-memory/_internal")
+    if original:
+        monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", original)
+    assert editor_environment().get("LD_LIBRARY_PATH") == original
 
 
 def test_rename_and_delete(mm, db):
