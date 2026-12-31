@@ -99,7 +99,10 @@ def print_entry(entry: Entry, notes: list[Note]) -> None:
     out = console()
     details = f" · {entry.type.label} · {entry.status.capitalize()}"
     out.print(Text.assemble((entry.title, "bold"), details))
-    out.print(Text(entry.where))
+    # A finished movie is only ever "Watched", which the status above already says.
+    has_position = bool(entry.position) and entry.type is not MediaType.MOVIE
+    if entry.status is not Status.DONE or has_position:
+        out.print(Text(entry.where))
     out.print(Text(f"Last interaction on {dates.describe(entry.last_interaction)}"))
     if notes:
         out.print("\n[bold]Notes[/bold]")
