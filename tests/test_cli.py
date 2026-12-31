@@ -167,7 +167,7 @@ def test_change_the_date(mm):
 def test_add_on_another_day(mm):
     added = mm("add", "Tulsa King", "-t", "tv", "-s", "4", "-e", "0", "--date", "2020-03-05")
     assert "Season 4, Episode 0 · March 05, 2020 (" in added
-    assert "Last interaction: March 05, 2020 (" in mm("show", "tulsa")
+    assert "Last interaction on March 05, 2020 (" in mm("show", "tulsa")
     mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2 days ago")
     assert "(2 days ago)" in mm("show", "dune")
 
