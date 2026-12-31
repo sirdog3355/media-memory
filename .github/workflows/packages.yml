@@ -30,6 +30,9 @@ jobs:
       - name: Check that the tag matches the version
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+      - name: Check that the changelog covers the version
+        if: github.ref_type == 'tag'
+        run: packaging/release-notes.sh "${GITHUB_REF_NAME#v}"
       - name: Install nfpm
         env:
           VERSION: 2.49.2
@@ -53,6 +56,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -61,6 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          packaging/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
           cd dist
           sha256sum * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file ../notes.md
