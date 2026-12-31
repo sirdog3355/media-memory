@@ -1,0 +1,40 @@
+name: Close issues
+
+# GitHub only acts on "Closes #N" when a pull request targets the default
+# branch, so this does it for pull requests merged into dev. It runs on the push
+# rather than on the pull request, whose token is read-only for forks.
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close the issues named by the merged pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '.[] | select(.base.ref == "dev" and .merged_at != null) | .number')
+          for pr in $prs; do
+            body=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.body // ""')
+            # Keywords quoted in comments or code do not count.
+            issues=$(printf '%s' "$body" \
+              | perl -0pe 's/<!--.*?-->//gs; s/```.*?```//gs; s/`[^`\n]*`//g' \
+              | { grep -oiP '\b(close[sd]?|fix(es|ed)?|resolve[sd]?):?\s+#\d+\b' || true; } \
+              | grep -o '[0-9]*$' | sort -un || true)
+            for issue in $issues; do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/issues/$issue" \
+                --jq 'if .pull_request then "pull request" else .state end') || continue
+              if [ "$state" = open ]; then
+                gh issue close "$issue" --repo "$GITHUB_REPOSITORY" \
+                  --reason completed --comment "Closed by #$pr, merged into dev."
+              fi
+            done
+          done
