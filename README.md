@@ -1,6 +1,28 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<p align="center">
+  <img src="assets/icon.svg" width="200" height="200" alt="Media Memory logo">
+</p>
 
-# Media Memory
+<h1 align="center">Media Memory</h1>
+
+<p align="center">
+  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11+-blue?logo=python" alt="Python 3.11+"></a>
+  <a href="https://typer.tiangolo.com/"><img src="https://img.shields.io/badge/typer-0.35+-blueviolet?logo=typer" alt="Typer 0.35+"></a>
+</p>
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green" alt="License: AGPL-3.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsirdog3355%2Fmedia-memory%2Fmain%2Fpyproject.toml&query=project.version&prefix=v&label=version&color=blue" alt="Current version"></a>
+  <a href="https://github.com/sirdog3355/media-memory/issues"><img src="https://img.shields.io/github/issues/sirdog3355/media-memory?color=blue" alt="Open issues"></a>
+</p>
+<br>
+<p align="center">
+  <a href="https://www.aihonestybadge.com"><img src="https://www.aihonestybadge.com/badges/ai-assisted-large.svg" alt="AI Assisted"></a>
+</p>
+<p align="center">
+  <i>AI writes most, if not all, of the code in this project. Humans test it, and humans are responsible for the result.</i>
+</p>
+<br>
+
+## About
 
 A command-line tool that answers one question: **where was I?** It keeps your place in TV shows, anime, movies, manga, comics and books, and remembers when you last touched each one.
 
