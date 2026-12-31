@@ -98,7 +98,7 @@ def print_entry(entry: Entry, notes: list[Note]) -> None:
     details = f" · {entry.type.label} · {entry.status.capitalize()}"
     out.print(Text.assemble((entry.title, "bold"), details))
     out.print(Text(entry.where))
-    out.print(Text(f"Last interaction: {dates.describe(entry.last_interaction)}"))
+    out.print(Text(f"Last interaction on {dates.describe(entry.last_interaction)}"))
     if notes:
         out.print("\n[bold]Notes[/bold]")
         for note in notes:

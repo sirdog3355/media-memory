@@ -34,7 +34,7 @@ def test_first_run_suggests_adding(mm):
 def test_next_records_when_it_happened(mm, monkeypatch):
     monkeypatch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
     mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
-    assert "Last interaction: March 05, 2020 (" in mm("show", "severance")
+    assert "Last interaction on March 05, 2020 (" in mm("show", "severance")
     assert "years ago)" in mm("search", "sever")
     monkeypatch.undo()
 
@@ -52,7 +52,7 @@ def test_notes_do_not_count_as_an_interaction(mm, monkeypatch):
         patch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
         mm("add", "Severance", "--type", "tv")
     mm("note", "add", "severance", "hello")
-    assert "Last interaction: March 05, 2020" in mm("show", "severance")
+    assert "Last interaction on March 05, 2020" in mm("show", "severance")
 
 
 def test_plain_mm_shows_only_active(mm):
