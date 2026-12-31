@@ -122,7 +122,21 @@ def test_movie(mm):
     mm("add", "Blade Runner", "-t", "movie")
     assert "Stopped at 1:12:30" in mm("at", "blade", "--time", "1:12:30")
     mm("done", "blade")
-    assert "Watched" in mm("show", "blade")
+    shown = mm("show", "blade")
+    assert "Blade Runner · Movie · Done\nLast interaction on" in shown
+    assert "Watched" in mm("list")
+
+
+def test_show_leaves_out_position_only_when_done_without_one(mm):
+    mm("add", "Dune", "-t", "book")
+    assert "Not started" in mm("show", "dune")
+    mm("done", "dune")
+    assert "Dune · Book · Done\nLast interaction on" in mm("show", "dune")
+    mm("add", "Alien", "-t", "movie", "--time", "1:00:00", "--status", "done")
+    assert "Alien · Movie · Done\nLast interaction on" in mm("show", "alien")
+    mm("add", "Breaking Bad", "-t", "tv", "-s", "5", "-e", "16")
+    mm("done", "breaking")
+    assert "Done\nSeason 5, Episode 16\n" in mm("show", "breaking")
 
 
 def test_undo(mm):

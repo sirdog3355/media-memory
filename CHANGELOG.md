@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changes
 - `mm show` now says "Last interaction on" before the date, without a colon. ( PR [#15](https://github.com/sirdog3355/media-memory/pull/15) )
 - `mm list` is sorted by title by default. Use `--sort recent` for the previous order, most recent interaction first. ( PR [#18](https://github.com/sirdog3355/media-memory/pull/18) )
+- `mm show` no longer repeats "Watched" or "Finished" below a title already marked done. ( PR [#17](https://github.com/sirdog3355/media-memory/pull/17) )
 
 ### Bugs
 
