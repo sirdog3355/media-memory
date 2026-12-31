@@ -9,7 +9,7 @@
   <a href="https://typer.tiangolo.com/"><img src="https://img.shields.io/badge/typer-0.35+-blueviolet?logo=typer" alt="Typer 0.35+"></a>
 </p>
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-green" alt="License: AGPL-3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsirdog3355%2Fmedia-memory%2Fmain%2Fpyproject.toml&query=project.version&prefix=v&label=version&color=blue" alt="Current version"></a>
   <a href="https://github.com/sirdog3355/media-memory/issues"><img src="https://img.shields.io/github/issues/sirdog3355/media-memory?color=blue" alt="Open issues"></a>
 </p>
@@ -128,6 +128,6 @@ To release, set the version in `pyproject.toml`, run `uv lock`, update `CHANGELO
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`).
+[MIT License](LICENSE)
 
 Created in [T3 Code](https://t3.codes).
