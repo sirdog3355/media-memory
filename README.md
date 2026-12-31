@@ -30,7 +30,7 @@ Severance · Season 2, Episode 5
 $ mm show severance
 Severance · TV · Active
 Season 2, Episode 5
-Last interaction: December 28, 2026 (3 days ago)
+Last interaction on December 28, 2026 (3 days ago)
 
 Notes
 #12  December 20, 2026 (11 days ago) · Season 2, Episode 4
