@@ -288,6 +288,53 @@ def test_export(mm, tmp_path):
     assert '"Chapter 14, Page 212"' in target.read_text()
 
 
+def test_metadata(mm):
+    mm("add", "Dune", "-t", "book", "--creator", "Frank  Herbert", "--released", "1965-8")
+    mm("add", "Your Name", "-t", "movie")
+    before = mm("show", "your name")
+    shown = mm("show", "dune")
+    assert "\nBy Frank Herbert · Released August 1965\n" in shown
+    assert "ISBN" not in shown
+
+    mm("meta", "your name", "--foreign-title", "君の名は。", "--released", "2016-08-26")
+    shown = mm("show", "your name")
+    assert shown == before + "Released August 26, 2016 · 君の名は。\n"
+
+    # Other fields stay, and empty text clears one.
+    assert "\nISBN 9780441013593\n" in mm("meta", "dune", "--isbn", "978-0-441-01359-3")
+    shown = mm("meta", "dune", "--creator", "")
+    assert shown == "Dune\nReleased August 1965\nISBN 9780441013593\n"
+    assert mm("meta", "dune") == shown
+    mm("meta", "dune", "--released", "", "--isbn", "")
+    assert "No metadata." in mm("meta", "dune")
+
+
+def test_bad_metadata_changes_nothing(mm):
+    mm("add", "Dune", "-t", "book", "--creator", "Frank Herbert")
+    before = mm("show", "dune")
+    for released in ("soon", "1965-13", "1965-02-30", "0000"):
+        mm("meta", "dune", "--creator", "Someone", "--released", released, code=1)
+    for isbn in ("9780441013594", "0441013590", "1234", "1239780441013"):
+        mm("meta", "dune", "--isbn", isbn, code=1)
+    assert mm("show", "dune") == before
+    assert "ISBN" in mm("add", "Alien", "-t", "movie", "--isbn", "9780441013593", code=1)
+    assert "Alien" not in mm("list")
+
+
+def test_metadata_in_search_and_export(mm):
+    mm("add", "Your Name", "-t", "movie", "--foreign-title", "君の名は。", "--released", "2999")
+    mm("add", "Dune", "-t", "book", "--creator", "Frank Herbert", "--isbn", "0-8044-2957-X")
+    assert "Your Name" in mm("search", "君の")
+    assert "Dune" in mm("search", "herbert")
+    entries = {entry["title"]: entry for entry in json.loads(mm("export"))}
+    assert entries["Your Name"]["foreign_title"] == "君の名は。"
+    assert entries["Your Name"]["released"] == "2999"
+    assert entries["Your Name"]["creator"] is None
+    exported = mm("export", "-f", "csv")
+    assert "last_interaction,creator,released,foreign_title,isbn\n" in exported
+    assert ",Frank Herbert,,,080442957X\n" in exported
+
+
 def test_newer_database_is_refused(mm, db):
     mm()
     connection = sqlite3.connect(db)
@@ -418,9 +465,9 @@ ADD_COLUMN = ("ALTER TABLE media ADD COLUMN extra TEXT",)
 REPLACE_TABLE = (
     "CREATE TABLE new_media (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL UNIQUE,"
     " title TEXT NOT NULL, type TEXT NOT NULL, created_at TEXT NOT NULL,"
-    " updated_at TEXT NOT NULL, extra TEXT NOT NULL)",
+    " updated_at TEXT NOT NULL, metadata TEXT NOT NULL, extra TEXT NOT NULL)",
     "INSERT INTO new_media SELECT id, uid, title, type, created_at, updated_at,"
-    " COALESCE(extra, 'none') FROM media",
+    " metadata, COALESCE(extra, 'none') FROM media",
     "DROP TABLE media",
     "ALTER TABLE new_media RENAME TO media",
 )
@@ -434,7 +481,7 @@ def test_old_database_is_upgraded_and_keeps_everything(mm, old_db, monkeypatch):
     assert "Season 2, Episode 5" in shown and "What's in the goat room?" in shown
 
     after = contents(old_db)
-    assert after.pop("media") == [(*row, "none") for row in before["media"]]
+    assert after.pop("media") == [(*row, "{}", "none") for row in before["media"]]
     assert after == {table: rows for table, rows in before.items() if table != "media"}
     assert read(old_db, "PRAGMA user_version") == [(store.SCHEMA_VERSION,)]
     assert "Season 2, Episode 4" in mm("undo", "severance")
@@ -444,6 +491,13 @@ def test_old_database_is_upgraded_and_keeps_everything(mm, old_db, monkeypatch):
     assert backup.name == "media.db.v1.bak"
     assert contents(backup) == before
     assert read(backup, "PRAGMA user_version") == [(1,)]
+
+
+def test_metadata_can_be_added_to_an_old_database(mm, old_db):
+    assert "No metadata." in mm("meta", "dune")
+    mm("meta", "dune", "--creator", "Frank Herbert")
+    shown = mm("show", "dune")
+    assert "By Frank Herbert" in shown and "Shadout Mapes" in shown
 
 
 def test_failed_upgrade_changes_nothing(mm, old_db, monkeypatch):

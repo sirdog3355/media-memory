@@ -106,9 +106,10 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm done dune` | Mark as finished. Add `--on yesterday` if it was another day |
 | `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
-| `mm show dune` | Show one title with its groups and notes |
+| `mm meta dune --creator "Frank Herbert" --released 1965` | Record [facts about a title](#metadata) |
+| `mm show dune` | Show one title with its metadata, groups and notes |
 | `mm list` | List everything by title. Filter with `--type` and `--status`, or change the order with `--sort`: `title`, `recent`, `added`, `type`, `status` |
-| `mm search dune` | Search titles and notes |
+| `mm search dune` | Search titles, foreign titles, creators and notes |
 | `mm undo` | Take back the last progress, status or date change |
 | `mm rename dune "Dune Messiah"` | Change a title |
 | `mm delete dune` | Delete a title and its notes |
@@ -141,6 +142,19 @@ A group holds titles that belong together, of any type. A title can be in severa
 | `mm group remove inheritance movie:eragon` | Take titles out of a group |
 | `mm group rename inheritance "Eragon books"` | Change a group's name |
 | `mm group delete inheritance` | Delete a group. Its titles stay |
+
+### Metadata
+
+All of it is optional. Use these options with `mm add` or `mm meta`:
+
+| Option | What it is |
+|---|---|
+| `--creator "Frank Herbert"` | Who made it, such as the author or director |
+| `--released 1965-08-01` | When it came out. `1965-08` or `1965` is fine too, and so is a future date |
+| `--foreign-title "君の名は。"` | Its title in another language. You still find it by its main title |
+| `--isbn 978-0-441-01359-3` | Books, manga and comics only |
+
+`mm meta dune` shows what is set. To clear something, give it empty text, such as `--creator ""`.
 
 ### Good to know
 

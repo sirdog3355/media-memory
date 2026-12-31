@@ -30,6 +30,7 @@ from typing import TypeVar
 
 from media_memory import dates
 from media_memory.errors import MediaMemoryError
+from media_memory.metadata import Metadata
 from media_memory.position import MediaType, Position, Status, describe
 
 # The SQL statements of each step, in order. The first step goes from version 1 to 2, the
@@ -59,6 +60,7 @@ UPGRADES: tuple[tuple[str, ...], ...] = (
         """,
         "CREATE INDEX group_members_media ON group_members(media_id)",
     ),
+    ("ALTER TABLE media ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'",),
 )
 
 SCHEMA_VERSION = 1 + len(UPGRADES)
@@ -72,7 +74,8 @@ CREATE TABLE media (
     title TEXT NOT NULL,
     type TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    metadata TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,6 +132,7 @@ class Entry:
     position: Position
     last_interaction: str
     added: str
+    metadata: Metadata
 
     @property
     def where(self) -> str:
@@ -266,7 +270,7 @@ class Store:
         """All entries, most recent interaction first."""
         rows = self.db.execute(
             """
-            SELECT m.id, m.title, m.type, m.created_at AS added,
+            SELECT m.id, m.title, m.type, m.created_at AS added, m.metadata,
                 e.status, e.position, e.created_at
             FROM media m
             JOIN events e ON e.id = (SELECT MAX(id) FROM events WHERE media_id = m.id)
@@ -282,6 +286,7 @@ class Store:
                 json.loads(row["position"]),
                 row["created_at"],
                 row["added"],
+                json.loads(row["metadata"]),
             )
             for row in rows
         ]
@@ -315,10 +320,18 @@ class Store:
         raise MediaMemoryError(f"Nothing matches '{query}'. Use 'mm add' to add it.")
 
     def search(self, text: str) -> list[Entry]:
-        """Entries with the text in their title or in one of their notes."""
+        """Entries with the text in their title, foreign title, creator or notes."""
         wanted = normalize(text)
         noted = {note.media_id for note in self.notes() if wanted in normalize(note.text)}
-        return [e for e in self.entries() if wanted in normalize(e.title) or e.id in noted]
+
+        def matches(entry: Entry) -> bool:
+            texts = [
+                entry.title,
+                *(entry.metadata.get(f, "") for f in ("foreign_title", "creator")),
+            ]
+            return entry.id in noted or any(wanted in normalize(text) for text in texts)
+
+        return [entry for entry in self.entries() if matches(entry)]
 
     def _check_title(self, title: str, media_type: MediaType, ignore: int | None = None) -> str:
         title = " ".join(title.split())
@@ -337,14 +350,15 @@ class Store:
         status: Status,
         position: Position,
         when: str | None = None,
+        metadata: Metadata | None = None,
     ) -> Entry:
         title = self._check_title(title, media_type)
         now = dates.now()
         with self.db:
             media_id = self.db.execute(
-                "INSERT INTO media (uid, title, type, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (_uid(), title, media_type, now, now),
+                "INSERT INTO media (uid, title, type, created_at, updated_at, metadata)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (_uid(), title, media_type, now, now, json.dumps(metadata or {})),
             ).lastrowid
             self._add_event(media_id, status, position, when or now)
         return self.get(media_id)
@@ -369,6 +383,14 @@ class Store:
             self.db.execute(
                 "UPDATE media SET title = ?, updated_at = ? WHERE id = ?",
                 (title, dates.now(), entry.id),
+            )
+        return self.get(entry.id)
+
+    def set_metadata(self, entry: Entry, metadata: Metadata) -> Entry:
+        with self.db:
+            self.db.execute(
+                "UPDATE media SET metadata = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(metadata), dates.now(), entry.id),
             )
         return self.get(entry.id)
 
