@@ -30,7 +30,7 @@ Severance · Season 2, Episode 5
 $ mm show severance
 Severance · TV · Active
 Season 2, Episode 5
-Last interaction: December 28, 2026 (3 days ago)
+Last interaction on December 28, 2026 (3 days ago)
 
 Notes
 #12  December 20, 2026 (11 days ago) · Season 2, Episode 4
@@ -41,16 +41,47 @@ Rewatch the ending before continuing
 
 Media Memory runs on Linux.
 
-Download the package for your distribution from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. Each comes in a 64-bit Intel/AMD version (`amd64` or `x86_64`) and an ARM version (`arm64` or `aarch64`).
+### Debian, Ubuntu, Mint
 
-| Distribution | Command |
-|---|---|
-| Debian, Ubuntu, Mint | `sudo apt install ./media-memory_*.deb` |
-| Fedora, RHEL, Rocky | `sudo dnf install ./media-memory-*.rpm` |
-| openSUSE | `sudo zypper install --allow-unsigned-rpm ./media-memory-*.rpm` |
-| Arch, Manjaro | `sudo pacman -U ./media-memory-*.pkg.tar.zst` |
+Add the repository once, then install:
 
-The packages are not signed. To update, download and install the newer package.
+```
+sudo wget -qO /etc/apt/sources.list.d/media-memory.sources https://sirdog3355.github.io/media-memory/deb/media-memory.sources
+sudo apt update
+sudo apt install media-memory
+```
+
+New versions then arrive with `sudo apt update` and `sudo apt upgrade`, like the rest of your system. This needs Debian 12, Ubuntu 22.04, Mint 21 or newer.
+
+### Fedora, RHEL, Rocky
+
+Add the repository once, then install:
+
+```
+sudo curl -fsSLo /etc/yum.repos.d/media-memory.repo https://sirdog3355.github.io/media-memory/rpm/media-memory.repo
+sudo dnf install media-memory
+```
+
+New versions then arrive with `sudo dnf upgrade`, like the rest of your system.
+
+### openSUSE
+
+```
+sudo zypper addrepo https://sirdog3355.github.io/media-memory/rpm/media-memory.repo
+sudo zypper install media-memory
+```
+
+New versions then arrive with `sudo zypper update`.
+
+### Arch, Manjaro
+
+Download the package from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. It comes in a 64-bit Intel/AMD version (`x86_64`) and an ARM version (`aarch64`).
+
+```
+sudo pacman -U ./media-memory-*.pkg.tar.zst
+```
+
+The Arch package is not signed. To update, download and install the newer package.
 
 ### Other distributions
 
@@ -66,6 +97,7 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 |---|---|
 | `mm` | Show what you are in the middle of |
 | `mm add "Severance" --type tv` | Add a title. Types: `tv`, `anime`, `movie`, `manga`, `comic`, `book` |
+| `mm add "Tulsa King" --type tv -s 4 -e 1 --date yesterday` | Add a title you last watched or read on another day |
 | `mm next severance` | Move to the next episode, chapter or issue |
 | `mm next berserk 3` | Move forward three |
 | `mm next severance --season` | Start the next season (`--volume` for manga and comics) |
@@ -75,7 +107,7 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
 | `mm show dune` | Show one title with its notes |
-| `mm list` | List everything. Filter with `--type` and `--status` |
+| `mm list` | List everything by title. Filter with `--type` and `--status`, or change the order with `--sort`: `title`, `recent`, `added`, `type`, `status` |
 | `mm search dune` | Search titles and notes |
 | `mm undo` | Take back the last progress, status or date change |
 | `mm rename dune "Dune Messiah"` | Change a title |
@@ -98,7 +130,8 @@ Each note is stamped with where you were when you wrote it.
 ### Good to know
 
 - Dates can be `2026-12-29`, `today`, `yesterday` or `"2 days ago"`.
-- "Last interaction" changes when your progress or status does, or when you set it with `mm date`. Notes keep their own dates.
+- "Last interaction" changes when your progress or status does, or when you set it with `mm date` or `mm add --date`. Notes keep their own dates.
+- Relative dates are rounded down, such as `1 year ago`. Set the environment variable `MEDIA_MEMORY_DATES=precise` to see `1 year, 2 months, 5 days ago` instead.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 
 ## Your data
@@ -119,9 +152,9 @@ uv run ruff format
 
 `uv run mm` uses your real data unless you set `MEDIA_MEMORY_DB`.
 
-`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker.
+`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through a package repository.
 
-To release, set the version in `pyproject.toml`, run `uv lock`, update `CHANGELOG.md`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages.
+To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages.
 
 ## License
 

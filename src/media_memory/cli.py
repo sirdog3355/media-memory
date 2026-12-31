@@ -22,7 +22,7 @@ from typer.core import TyperGroup
 from media_memory import __version__, dates
 from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType, Position, Status, advance, move_to
-from media_memory.store import Entry, Note, Store, default_path
+from media_memory.store import Entry, Note, Store, default_path, normalize
 
 
 class Group(TyperGroup):
@@ -67,9 +67,11 @@ def console() -> Console:
 
 
 def print_table(entries: list[Entry]) -> None:
-    table = Table(box=None, padding=(0, 2, 0, 0), header_style="bold")
+    table = Table(box=None, padding=(0, 2, 0, 0), pad_edge=False, header_style="bold")
     for heading in ("Type", "Title", "Where", "Status", "Last interaction"):
-        table.add_column(heading)
+        # In a narrow terminal only titles and positions wrap, without losing any letters.
+        wraps = heading in ("Title", "Where")
+        table.add_column(heading, no_wrap=not wraps, overflow="fold" if wraps else "ellipsis")
     for entry in entries:
         # Text, not str, so that brackets in a title are not read as styling.
         table.add_row(
@@ -77,7 +79,7 @@ def print_table(entries: list[Entry]) -> None:
             Text(entry.title, style="bold"),
             Text(entry.where),
             Text(entry.status.capitalize()),
-            Text(dates.describe(entry.last_interaction), style="dim"),
+            Text(dates.describe(entry.last_interaction, short=True), style="dim"),
         )
     console().print(table)
 
@@ -97,8 +99,11 @@ def print_entry(entry: Entry, notes: list[Note]) -> None:
     out = console()
     details = f" · {entry.type.label} · {entry.status.capitalize()}"
     out.print(Text.assemble((entry.title, "bold"), details))
-    out.print(Text(entry.where))
-    out.print(Text(f"Last interaction: {dates.describe(entry.last_interaction)}"))
+    # A finished movie is only ever "Watched", which the status above already says.
+    has_position = bool(entry.position) and entry.type is not MediaType.MOVIE
+    if entry.status is not Status.DONE or has_position:
+        out.print(Text(entry.where))
+    out.print(Text(f"Last interaction on {dates.describe(entry.last_interaction)}"))
     if notes:
         out.print("\n[bold]Notes[/bold]")
         for note in notes:
@@ -151,6 +156,7 @@ def main(
         typer.Option("--version", callback=show_version, is_eager=True, help="Show the version."),
     ] = False,
 ) -> None:
+    dates.precise()  # Report a bad setting now, before a command changes anything.
     ctx.obj = store = Store(default_path())
     ctx.call_on_close(store.close)
     if ctx.invoked_subcommand is None:
@@ -180,11 +186,19 @@ def add(
     issue: Issue = None,
     page: Page = None,
     time: Time = None,
+    day: Annotated[
+        str | None, typer.Option("--date", help=f"The day of your last interaction. {Day}")
+    ] = None,
 ) -> None:
     """Add a title, and where you are in it if you have started."""
     position = move_to(media_type, {}, fields(season, episode, volume, chapter, issue, page, time))
     status = status or (Status.ACTIVE if position else Status.PLANNED)
-    print_line(ctx.obj.add(title, media_type, status, position))
+    when = None if day is None else dates.parse(day)
+    entry = ctx.obj.add(title, media_type, status, position, when)
+    parts = [entry.where]
+    if when:
+        parts.append(dates.describe(entry.last_interaction))
+    console().print(Text.assemble((entry.title, "bold"), " · ", " · ".join(parts)))
 
 
 @app.command("next")
@@ -281,20 +295,47 @@ def show(ctx: typer.Context, title: Title) -> None:
     print_entry(entry, ctx.obj.notes(entry))
 
 
+class SortOrder(StrEnum):
+    TITLE = "title"
+    RECENT = "recent"
+    ADDED = "added"
+    TYPE = "type"
+    STATUS = "status"
+
+
+def sort_entries(entries: list[Entry], order: SortOrder) -> list[Entry]:
+    """Sort entries that are in the store's order, most recent interaction first."""
+    if order is SortOrder.RECENT:
+        return entries
+    if order is SortOrder.ADDED:
+        return sorted(entries, key=lambda entry: (entry.added, entry.id), reverse=True)
+    entries = sorted(entries, key=lambda entry: (normalize(entry.title), entry.type))
+    # Types and statuses go in the order the help lists them, by title within each.
+    if order is SortOrder.TYPE:
+        entries.sort(key=lambda entry: list(MediaType).index(entry.type))
+    elif order is SortOrder.STATUS:
+        entries.sort(key=lambda entry: list(Status).index(entry.status))
+    return entries
+
+
 @app.command("list")
 def list_(
     ctx: typer.Context,
     media_type: Annotated[MediaType | None, typer.Option("--type", "-t")] = None,
     status: Annotated[Status | None, typer.Option("--status")] = None,
+    sort: Annotated[
+        SortOrder,
+        typer.Option(help="'recent' is by last interaction. It and 'added' are newest first."),
+    ] = SortOrder.TITLE,
 ) -> None:
-    """List everything, most recent first."""
+    """List everything, by title unless you choose another order."""
     entries = [
         entry
         for entry in ctx.obj.entries()
         if media_type in (None, entry.type) and status in (None, entry.status)
     ]
     if entries:
-        print_table(entries)
+        print_table(sort_entries(entries, sort))
     else:
         typer.echo("Nothing to list.")
 

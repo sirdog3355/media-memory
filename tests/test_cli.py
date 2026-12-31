@@ -14,6 +14,7 @@ def db(tmp_path, monkeypatch):
     path = tmp_path / "data" / "media.db"
     monkeypatch.setenv("MEDIA_MEMORY_DB", str(path))
     monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.delenv("MEDIA_MEMORY_DATES", raising=False)
     return path
 
 
@@ -34,9 +35,32 @@ def test_first_run_suggests_adding(mm):
 def test_next_records_when_it_happened(mm, monkeypatch):
     monkeypatch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
     mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
-    assert "Last interaction: March 05, 2020 (" in mm("show", "severance")
+    assert "Last interaction on March 05, 2020 (" in mm("show", "severance")
     assert "years ago)" in mm("search", "sever")
     monkeypatch.undo()
+
+
+def test_precise_dates_apply_everywhere(mm, monkeypatch):
+    day = dates.datetime.now().astimezone().date() - dates.timedelta(days=500)
+    with monkeypatch.context() as patch:
+        patch.setattr(dates, "now", lambda: f"{day}T12:00:00+00:00")
+        mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
+        mm("note", "add", "severance", "hello")
+    commands = [("show", "severance"), ("note", "list", "severance"), ("list",), ("search", "sev")]
+    for command in [*commands, ()]:
+        assert "(1 year ago)" in mm(*command)
+    monkeypatch.setenv("MEDIA_MEMORY_DATES", "precise")
+    for command in [*commands, ()]:
+        assert "(1 year, 4 months, " in mm(*command)
+    assert mm("show", "severance").count("(1 year, 4 months, ") == 2
+
+
+def test_unknown_date_setting_changes_nothing(mm, monkeypatch):
+    mm("add", "Dune", "-t", "book")
+    monkeypatch.setenv("MEDIA_MEMORY_DATES", "exact")
+    assert "Use short or precise" in mm("date", "dune", "2020-01-01", code=1)
+    monkeypatch.delenv("MEDIA_MEMORY_DATES")
+    assert "(today)" in mm("show", "dune")
 
 
 def test_next_updates_last_interaction(mm, monkeypatch):
@@ -47,12 +71,31 @@ def test_next_updates_last_interaction(mm, monkeypatch):
     assert "(today)" in mm("show", "severance")
 
 
+def test_list_keeps_each_title_on_one_line(mm, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "88")
+    mm("add", "Avengers: Doomsday", "-t", "movie")
+    mm("add", "Modern Family", "-t", "tv", "-s", "5", "-e", "12")
+    mm("date", "modern", "24 days ago")
+    lines = mm("list").splitlines()
+    assert len(lines) == 3
+    assert "Season 5, Episode 12" in lines[2] and lines[2].rstrip().endswith("(24 days ago)")
+
+
+def test_narrow_list_wraps_titles_but_not_dates(mm, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "60")
+    mm("add", "Avengers: Doomsday", "-t", "movie")
+    mm("date", "avengers", "2020-03-05")
+    listed = mm("list")
+    assert "Mar 05, 2020 (" in listed and "years ago)" in listed
+    assert "…" not in listed
+
+
 def test_notes_do_not_count_as_an_interaction(mm, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
         mm("add", "Severance", "--type", "tv")
     mm("note", "add", "severance", "hello")
-    assert "Last interaction: March 05, 2020" in mm("show", "severance")
+    assert "Last interaction on March 05, 2020" in mm("show", "severance")
 
 
 def test_plain_mm_shows_only_active(mm):
@@ -61,6 +104,39 @@ def test_plain_mm_shows_only_active(mm):
     assert "Saga" in mm() and "Dune" not in mm()
     assert "Dune" in mm("list")
     assert "Saga" not in mm("list", "--type", "book")
+
+
+def test_list_order(mm):
+    for title in ("Zodiac", "Élite", "dune", "Fargo", "Alien"):
+        mm("add", title, "-t", "movie")
+
+    def order(*args):
+        return [line.split()[1] for line in mm(*args).splitlines()[1:]]
+
+    by_title = ["Alien", "dune", "Élite", "Fargo", "Zodiac"]
+    recent = ["Alien", "Fargo", "dune", "Élite", "Zodiac"]
+    assert order("list") == order("list", "--sort", "title") == by_title
+    assert order("list", "--sort", "recent") == recent
+    assert order("search", "") == recent
+    mm("list", "--sort", "other", code=2)
+
+
+def test_list_order_by_type_status_and_date_added(mm):
+    mm("add", "Dune", "-t", "book", "--status", "done")
+    mm("add", "Severance", "-t", "tv", "--status", "active")
+    mm("add", "Alien", "-t", "movie", "--status", "done")
+    mm("add", "Berserk", "-t", "manga", "--status", "planned")
+    mm("add", "Fargo", "-t", "tv", "--status", "paused")
+    mm("date", "fargo", "2020-03-05")
+    mm("next", "severance")
+
+    def order(sort):
+        return [line.split()[1] for line in mm("list", "--sort", sort).splitlines()[1:]]
+
+    assert order("type") == ["Fargo", "Severance", "Alien", "Berserk", "Dune"]
+    assert order("status") == ["Berserk", "Severance", "Fargo", "Alien", "Dune"]
+    # Later interactions do not change when a title was added.
+    assert order("added") == ["Fargo", "Berserk", "Alien", "Severance", "Dune"]
 
 
 def test_finding_titles(mm):
@@ -89,7 +165,21 @@ def test_movie(mm):
     mm("add", "Blade Runner", "-t", "movie")
     assert "Stopped at 1:12:30" in mm("at", "blade", "--time", "1:12:30")
     mm("done", "blade")
-    assert "Watched" in mm("show", "blade")
+    shown = mm("show", "blade")
+    assert "Blade Runner · Movie · Done\nLast interaction on" in shown
+    assert "Watched" in mm("list")
+
+
+def test_show_leaves_out_position_only_when_done_without_one(mm):
+    mm("add", "Dune", "-t", "book")
+    assert "Not started" in mm("show", "dune")
+    mm("done", "dune")
+    assert "Dune · Book · Done\nLast interaction on" in mm("show", "dune")
+    mm("add", "Alien", "-t", "movie", "--time", "1:00:00", "--status", "done")
+    assert "Alien · Movie · Done\nLast interaction on" in mm("show", "alien")
+    mm("add", "Breaking Bad", "-t", "tv", "-s", "5", "-e", "16")
+    mm("done", "breaking")
+    assert "Done\nSeason 5, Episode 16\n" in mm("show", "breaking")
 
 
 def test_undo(mm):
@@ -133,11 +223,19 @@ def test_change_the_date(mm):
     assert "(2 days ago)" in mm("date", "doomsday", "2 days ago")
     shown = mm("show", "doomsday")
     assert "Done" in shown and "(2 days ago)" in shown
-    listed = mm("list")
+    listed = mm("list", "--sort", "recent")
     assert listed.index("Dune") < listed.index("Doomsday")
     # The date was the last thing changed, though it is not the most recent date.
     assert "Doomsday: back to" in mm("undo")
     assert "(today)" in mm("show", "doomsday")
+
+
+def test_add_on_another_day(mm):
+    added = mm("add", "Tulsa King", "-t", "tv", "-s", "4", "-e", "0", "--date", "2020-03-05")
+    assert "Season 4, Episode 0 · March 05, 2020 (" in added
+    assert "Last interaction on March 05, 2020 (" in mm("show", "tulsa")
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2 days ago")
+    assert "(2 days ago)" in mm("show", "dune")
 
 
 def test_done_on_another_day(mm):
@@ -151,6 +249,8 @@ def test_bad_dates_change_nothing(mm, day):
     mm("add", "Dune", "-t", "book", "-c", "3")
     mm("done", "dune", "--on", day, code=1)
     mm("date", "dune", day, code=1)
+    mm("add", "Saga", "-t", "comic", "--date", day, code=1)
+    assert "Saga" not in mm("list")
     assert "Active" in mm("show", "dune")
 
 

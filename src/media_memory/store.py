@@ -68,6 +68,7 @@ class Entry:
     status: Status
     position: Position
     last_interaction: str
+    added: str
 
     @property
     def where(self) -> str:
@@ -131,7 +132,8 @@ class Store:
         """All entries, most recent interaction first."""
         rows = self.db.execute(
             """
-            SELECT m.id, m.title, m.type, e.status, e.position, e.created_at
+            SELECT m.id, m.title, m.type, m.created_at AS added,
+                e.status, e.position, e.created_at
             FROM media m
             JOIN events e ON e.id = (SELECT MAX(id) FROM events WHERE media_id = m.id)
             ORDER BY e.created_at DESC, e.id DESC
@@ -145,6 +147,7 @@ class Store:
                 Status(row["status"]),
                 json.loads(row["position"]),
                 row["created_at"],
+                row["added"],
             )
             for row in rows
         ]
@@ -199,7 +202,14 @@ class Store:
                 raise MediaMemoryError(f"{entry.title} ({media_type.label}) is already here.")
         return title
 
-    def add(self, title: str, media_type: MediaType, status: Status, position: Position) -> Entry:
+    def add(
+        self,
+        title: str,
+        media_type: MediaType,
+        status: Status,
+        position: Position,
+        when: str | None = None,
+    ) -> Entry:
         title = self._check_title(title, media_type)
         now = dates.now()
         with self.db:
@@ -208,7 +218,7 @@ class Store:
                 " VALUES (?, ?, ?, ?, ?)",
                 (_uid(), title, media_type, now, now),
             ).lastrowid
-            self._add_event(media_id, status, position, now)
+            self._add_event(media_id, status, position, when or now)
         return self.get(media_id)
 
     def update(

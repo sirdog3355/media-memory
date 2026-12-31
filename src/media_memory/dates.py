@@ -1,6 +1,8 @@
 """Timestamps are stored in UTC and shown as local calendar dates."""
 
+import os
 import re
+from calendar import monthrange
 from datetime import UTC, date, datetime, time, timedelta
 
 from media_memory.errors import MediaMemoryError
@@ -40,8 +42,19 @@ def parse(text: str) -> str:
         ) from error
 
 
-def ago(then: date, today: date) -> str:
-    """Describe the time between two dates in whole days, months or years."""
+def precise() -> bool:
+    """Whether the user asked for exact years, months and days in relative dates."""
+    style = os.environ.get("MEDIA_MEMORY_DATES") or "short"
+    if style not in ("short", "precise"):
+        raise MediaMemoryError(f"MEDIA_MEMORY_DATES is '{style}'. Use short or precise.")
+    return style == "precise"
+
+
+def ago(then: date, today: date, exact: bool = False) -> str:
+    """Describe the time between two dates.
+
+    Uses the largest whole unit, or every non-zero year, month and day if exact.
+    """
     days = (today - then).days
     if days <= 0:
         return "today"
@@ -52,12 +65,26 @@ def ago(then: date, today: date) -> str:
         months -= 1
     if months < 1:
         return f"{days} days ago"
-    count, unit = (months, "month") if months < 12 else (months // 12, "year")
-    return f"{count} {unit}{'' if count == 1 else 's'} ago"
+    if exact:
+        # Count the leftover days from the last whole month, which may be a shorter one.
+        year, month = divmod(then.year * 12 + then.month - 1 + months, 12)
+        day = min(then.day, monthrange(year, month + 1)[1])
+        left = (today - date(year, month + 1, day)).days
+        parts = [(months // 12, "year"), (months % 12, "month"), (left, "day")]
+    else:
+        parts = [(months, "month") if months < 12 else (months // 12, "year")]
+    shown = [f"{count} {unit}{'' if count == 1 else 's'}" for count, unit in parts if count]
+    return f"{', '.join(shown)} ago"
 
 
-def describe(timestamp: str, today: date | None = None) -> str:
-    """Format a stored timestamp, e.g. ``December 28, 2026 (3 days ago)``."""
+def describe(timestamp: str, today: date | None = None, short: bool = False) -> str:
+    """Format a stored timestamp, e.g. ``December 28, 2026 (3 days ago)``.
+
+    ``short`` abbreviates the month, as in ``Dec 28, 2026 (3 days ago)``.
+    """
     then = datetime.fromisoformat(timestamp).astimezone().date()
     today = today or datetime.now().astimezone().date()
-    return f"{MONTHS[then.month - 1]} {then.day:02d}, {then.year} ({ago(then, today)})"
+    month = MONTHS[then.month - 1]
+    if short:
+        month = month[:3]
+    return f"{month} {then.day:02d}, {then.year} ({ago(then, today, precise())})"

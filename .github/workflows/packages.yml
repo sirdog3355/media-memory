@@ -30,6 +30,9 @@ jobs:
       - name: Check that the tag matches the version
         if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+      - name: Check that the changelog covers the version
+        if: github.ref_type == 'tag'
+        run: packaging/release-notes.sh "${GITHUB_REF_NAME#v}"
       - name: Install nfpm
         env:
           VERSION: 2.49.2
@@ -40,6 +43,10 @@ jobs:
       - run: packaging/build.sh
       - name: Try the packages on real distributions
         run: for image in ${{ matrix.images }}; do packaging/test.sh "$image"; done
+      - name: Install the repository tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils createrepo-c rpm
+      - name: Try updating from a repository
+        run: packaging/test-repository.sh debian:12 ubuntu:22.04 fedora:latest rockylinux/rockylinux:9 opensuse/leap:15.6
       - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.arch }}
@@ -53,14 +60,50 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
+      - name: Install the repository tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils createrepo-c rpm
+      - name: Build the package repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+        run: |
+          mkdir -p site/rpm site/deb/pool
+          # Keep the two releases before this one, for machines with an older package list.
+          # GitHub Pages sites are limited to 1 GB.
+          for tag in $(gh release list --exclude-drafts --exclude-pre-releases --limit 2 --json tagName --jq '.[].tagName'); do
+              gh release download "$tag" --pattern '*.rpm' --dir site/rpm
+              gh release download "$tag" --pattern '*.deb' --dir site/deb/pool
+          done
+          cp dist/*.rpm site/rpm/
+          cp dist/*.deb site/deb/pool/
+          packaging/repository.sh site https://sirdog3355.github.io/media-memory
+          # The release gets the signed packages too.
+          for package in dist/*.rpm; do cp "site/rpm/${package##*/}" dist/; done
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          packaging/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
           cd dist
           sha256sum * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file ../notes.md
+
+  repository:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://sirdog3355.github.io/media-memory/deb/media-memory.sources
+    steps:
+      - uses: actions/deploy-pages@v5

@@ -1,15 +1,52 @@
 # Changelog
 
-This project uses [Semantic Versioning](https://semver.org). Before 1.0.0, minor versions may include breaking changes.
+All notable changes to this project will be documented in this file.
 
-## 0.1.0
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, minor versions may include breaking changes.
 
+## [Unreleased]
+
+### Features
+
+### Changes
+
+### Bugs
+
+### Miscellaneous
+
+## [0.2.0] - 2026-12-31
+
+### Features
+- Add a title you last watched or read on an earlier day with `mm add --date`. ( PR [#16](https://github.com/sirdog3355/media-memory/pull/16) )
+- Choose the order of `mm list` with `--sort`: `title`, `recent`, `added`, `type` or `status`. ( PR [#18](https://github.com/sirdog3355/media-memory/pull/18) )
+- Show exact years, months and days in relative dates by setting `MEDIA_MEMORY_DATES=precise`. ( PR [#19](https://github.com/sirdog3355/media-memory/pull/19) )
+- Update on Fedora, RHEL, Rocky and openSUSE with `dnf upgrade` or `zypper update`, from a signed package repository. ( PR [#22](https://github.com/sirdog3355/media-memory/pull/22) )
+- Update on Debian, Ubuntu and Mint with `apt upgrade`, from a signed package repository. ( PR [#24](https://github.com/sirdog3355/media-memory/pull/24) )
+
+### Changes
+- `mm show` now says "Last interaction on" before the date, without a colon. ( PR [#15](https://github.com/sirdog3355/media-memory/pull/15) )
+- Lists fit in narrower terminals: months are abbreviated, and only titles and positions wrap. ( PR [#20](https://github.com/sirdog3355/media-memory/pull/20) )
+- `mm list` is sorted by title by default. Use `--sort recent` for the previous order, most recent interaction first. ( PR [#18](https://github.com/sirdog3355/media-memory/pull/18) )
+- `mm show` no longer repeats "Watched" or "Finished" below a title already marked done. ( PR [#17](https://github.com/sirdog3355/media-memory/pull/17) )
+
+### Known Issues
+- The Arch package is not signed and does not update itself. To update, download and install the newer package.
+
+## [0.1.0] - 2026-12-31
 First version.
 
-- Track TV, anime, movies, manga, comics and books
-- See when you last interacted with each title, and how long ago that was
-- Change the date of your last interaction with `mm date`, or finish a title on an earlier day with `mm done --on`
-- Lists are sorted by the date shown
-- Add, read, edit and delete notes
-- Search, undo, and export to JSON or CSV
-- Linux packages for Debian, Fedora, openSUSE, Arch and their relatives
+### Features
+- Track TV, anime, movies, manga, comics and books.
+- See when you last interacted with each title, and how long ago that was. Lists are sorted by this date.
+- Change the date of your last interaction with `mm date`, or finish a title on an earlier day with `mm done --on`. ( PR [#2](https://github.com/sirdog3355/media-memory/pull/2) )
+- Add, read, edit and delete notes.
+- Search, undo, and export to JSON or CSV.
+- Linux packages for Debian, Fedora, openSUSE, Arch and their relatives, on Intel/AMD and ARM. ( PR [#3](https://github.com/sirdog3355/media-memory/pull/3) )
+
+### Known Issues
+- The packages are not signed.
+- The packages do not update themselves. To update, download and install the newer package.
+
+[Unreleased]: https://github.com/sirdog3355/media-memory/compare/v0.2.0...dev
+[0.2.0]: https://github.com/sirdog3355/media-memory/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/sirdog3355/media-memory/releases/tag/v0.1.0
