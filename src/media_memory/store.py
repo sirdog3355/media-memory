@@ -2,8 +2,8 @@
 
 Every progress or status change is a row in ``events`` holding the full state after
 the change. An entry's current state is its newest event, so undo removes that event.
-Changing a date adds an event too. Event dates can be in the past, so "newest" always
-means the highest id.
+Changing a date adds an event too. Event dates can be in the past, or NULL if the user
+gave no date, so "newest" always means the highest id.
 
 The members of a group either all have a ``number``, which puts them in order, or none do.
 Deleting an entry can leave gaps in the numbers, so only their order means anything.
@@ -61,6 +61,24 @@ UPGRADES: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX group_members_media ON group_members(media_id)",
     ),
     ("ALTER TABLE media ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'",),
+    # Allows events without a date. SQLite can only do that by replacing the table.
+    (
+        """
+        CREATE TABLE new_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL UNIQUE,
+            media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+            status TEXT NOT NULL,
+            position TEXT NOT NULL,
+            created_at TEXT
+        )
+        """,
+        "INSERT INTO new_events (id, uid, media_id, status, position, created_at)"
+        " SELECT id, uid, media_id, status, position, created_at FROM events",
+        "DROP TABLE events",
+        "ALTER TABLE new_events RENAME TO events",
+        "CREATE INDEX events_media ON events(media_id, id)",
+    ),
 )
 
 SCHEMA_VERSION = 1 + len(UPGRADES)
@@ -83,7 +101,7 @@ CREATE TABLE events (
     media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
     status TEXT NOT NULL,
     position TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT
 );
 CREATE INDEX events_media ON events(media_id, id);
 CREATE TABLE notes (
@@ -130,7 +148,7 @@ class Entry:
     type: MediaType
     status: Status
     position: Position
-    last_interaction: str
+    last_interaction: str | None
     added: str
     metadata: Metadata
 
@@ -267,14 +285,14 @@ class Store:
     # Entries
 
     def entries(self) -> list[Entry]:
-        """All entries, most recent interaction first."""
+        """All entries, most recent interaction first and those without a date last."""
         rows = self.db.execute(
             """
             SELECT m.id, m.title, m.type, m.created_at AS added, m.metadata,
                 e.status, e.position, e.created_at
             FROM media m
             JOIN events e ON e.id = (SELECT MAX(id) FROM events WHERE media_id = m.id)
-            ORDER BY e.created_at DESC, e.id DESC
+            ORDER BY e.created_at DESC NULLS LAST, e.id DESC
             """
         )
         return [
@@ -349,7 +367,7 @@ class Store:
         media_type: MediaType,
         status: Status,
         position: Position,
-        when: str | None = None,
+        when: str | None,
         metadata: Metadata | None = None,
     ) -> Entry:
         title = self._check_title(title, media_type)
@@ -360,21 +378,21 @@ class Store:
                 " VALUES (?, ?, ?, ?, ?, ?)",
                 (_uid(), title, media_type, now, now, json.dumps(metadata or {})),
             ).lastrowid
-            self._add_event(media_id, status, position, when or now)
+            self._add_event(media_id, status, position, when)
         return self.get(media_id)
 
-    def update(
-        self, entry: Entry, status: Status, position: Position, when: str | None = None
-    ) -> Entry:
+    def update(self, entry: Entry, status: Status, position: Position, when: str | None) -> Entry:
         with self.db:
-            self._add_event(entry.id, status, position, when or dates.now())
+            self._add_event(entry.id, status, position, when)
         return self.get(entry.id)
 
-    def _add_event(self, media_id: int, status: Status, position: Position, now: str) -> None:
+    def _add_event(
+        self, media_id: int, status: Status, position: Position, when: str | None
+    ) -> None:
         self.db.execute(
             "INSERT INTO events (uid, media_id, status, position, created_at)"
             " VALUES (?, ?, ?, ?, ?)",
-            (_uid(), media_id, status, json.dumps(position), now),
+            (_uid(), media_id, status, json.dumps(position), when),
         )
 
     def rename(self, entry: Entry, title: str) -> Entry:

@@ -105,6 +105,7 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm at "blade runner" --time 1:12:30` | Save your place in a movie |
 | `mm done dune` | Mark as finished. Add `--on yesterday` if it was another day |
 | `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
+| `mm date dune none` | Remove the date, such as when you no longer know it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
 | `mm meta dune --creator "Frank Herbert" --released 1965` | Record [facts about a title](#metadata) |
 | `mm show dune` | Show one title with its metadata, groups and notes |
@@ -158,7 +159,7 @@ All of it is optional. Use these options with `mm add` or `mm meta`:
 
 ### Good to know
 
-- Dates can be `2026-12-29`, `today`, `yesterday` or `"2 days ago"`.
+- Dates can be `2026-12-29`, `today`, `yesterday`, `"2 days ago"`, or `none` for no date. The next change to your progress or status sets a date again.
 - "Last interaction" changes when your progress or status does, or when you set it with `mm date` or `mm add --date`. Notes keep their own dates.
 - Relative dates are rounded down, such as `1 year ago`. Set the environment variable `MEDIA_MEMORY_DATES=precise` to see `1 year, 2 months, 5 days ago` instead.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
