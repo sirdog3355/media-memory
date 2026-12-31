@@ -19,7 +19,7 @@ from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
 
-from media_memory import __version__, dates
+from media_memory import __version__, dates, metadata
 from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType, Position, Status, advance, move_to
 from media_memory.store import Entry, EntryGroup, Note, Store, default_path, normalize
@@ -59,6 +59,17 @@ Chapter = Annotated[str | None, typer.Option("--chapter", "-c", help="Manga and 
 Issue = Annotated[str | None, typer.Option("--issue", "-i", help="Comics.")]
 Page = Annotated[str | None, typer.Option("--page", "-p", help="Books.")]
 Time = Annotated[str | None, typer.Option("--time", help="Movies, as 1:12 or 1:12:30.")]
+Creator = Annotated[
+    str | None, typer.Option("--creator", help="Who made it, such as the author or director.")
+]
+Released = Annotated[
+    str | None,
+    typer.Option("--released", help="When it came out, as 1965-08-01, 1965-08 or 1965."),
+]
+ForeignTitle = Annotated[
+    str | None, typer.Option("--foreign-title", help="Its title in another language.")
+]
+Isbn = Annotated[str | None, typer.Option("--isbn", help="Books, manga and comics.")]
 Day = "Such as 2026-12-29, yesterday or '2 days ago'."
 Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask first.")]
 
@@ -129,6 +140,8 @@ def print_entry(entry: Entry, notes: list[Note], groups: list[EntryGroup]) -> No
     if entry.status is not Status.DONE or has_position:
         out.print(Text(entry.where))
     out.print(Text(f"Last interaction on {dates.describe(entry.last_interaction)}"))
+    for line in metadata.describe(entry.metadata):
+        out.print(Text(line))
     for group in groups:
         number = number_in(group, entry)
         place = f"Number {number} of {len(group.entries)} in " if number else "In "
@@ -218,12 +231,19 @@ def add(
     day: Annotated[
         str | None, typer.Option("--date", help=f"The day of your last interaction. {Day}")
     ] = None,
+    creator: Creator = None,
+    released: Released = None,
+    foreign_title: ForeignTitle = None,
+    isbn: Isbn = None,
 ) -> None:
     """Add a title, and where you are in it if you have started."""
     position = move_to(media_type, {}, fields(season, episode, volume, chapter, issue, page, time))
     status = status or (Status.ACTIVE if position else Status.PLANNED)
     when = None if day is None else dates.parse(day)
-    entry = ctx.obj.add(title, media_type, status, position, when)
+    details = metadata.change(
+        media_type, {}, metadata_fields(creator, released, foreign_title, isbn)
+    )
+    entry = ctx.obj.add(title, media_type, status, position, when, details)
     parts = [entry.where]
     if when:
         parts.append(dates.describe(entry.last_interaction))
@@ -278,6 +298,39 @@ def fields(season, episode, volume, chapter, issue, page, time) -> dict[str, str
         "page": page,
         "time": time,
     }
+
+
+def metadata_fields(creator, released, foreign_title, isbn) -> dict[str, str | None]:
+    return {
+        "creator": creator,
+        "released": released,
+        "foreign_title": foreign_title,
+        "isbn": isbn,
+    }
+
+
+@app.command()
+def meta(
+    ctx: typer.Context,
+    title: Title,
+    creator: Creator = None,
+    released: Released = None,
+    foreign_title: ForeignTitle = None,
+    isbn: Isbn = None,
+) -> None:
+    """Show or change who made a title, when it came out and so on.
+
+    Give an option empty text to clear it, such as --creator "".
+    """
+    entry = ctx.obj.find(title)
+    changes = metadata_fields(creator, released, foreign_title, isbn)
+    if any(value is not None for value in changes.values()):
+        details = metadata.change(entry.type, entry.metadata, changes)
+        entry = ctx.obj.set_metadata(entry, details)
+    out = console()
+    out.print(Text(entry.title, style="bold"))
+    for line in metadata.describe(entry.metadata) or ["No metadata."]:
+        out.print(Text(line))
 
 
 @app.command()
@@ -371,7 +424,7 @@ def list_(
 
 @app.command()
 def search(ctx: typer.Context, text: str) -> None:
-    """Search titles and notes."""
+    """Search titles, foreign titles, creators and notes."""
     entries = ctx.obj.search(text)
     if not entries:
         raise MediaMemoryError(f"Nothing matches '{text}'.")
@@ -431,12 +484,13 @@ def export(
             "status": entry.status.value,
             "where": entry.where,
             "last_interaction": entry.last_interaction,
+            **{field: entry.metadata.get(field) for field in metadata.FIELDS},
         }
         for entry in ctx.obj.entries()
     ]
     if export_format is ExportFormat.CSV:
         buffer = io.StringIO()
-        names = ["title", "type", "status", "where", "last_interaction"]
+        names = ["title", "type", "status", "where", "last_interaction", *metadata.FIELDS]
         writer = csv.DictWriter(buffer, names, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)

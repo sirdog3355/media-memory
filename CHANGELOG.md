@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Features
 - Group titles of any type, such as the books in a series, with `mm group`, and put them in order if you like. A title can be in several groups. ( PR [#31](https://github.com/sirdog3355/media-memory/pull/31) )
+- Record the creator, release date, foreign title and ISBN of a title with `mm meta` or `mm add`. All are optional, and `mm search` also looks at creators and foreign titles. ( PR [#32](https://github.com/sirdog3355/media-memory/pull/32) )
 
 ### Changes
 
