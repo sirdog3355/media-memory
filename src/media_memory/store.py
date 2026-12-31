@@ -5,6 +5,9 @@ the change. An entry's current state is its newest event, so undo removes that e
 Changing a date adds an event too. Event dates can be in the past, so "newest" always
 means the highest id.
 
+The members of a group either all have a ``number``, which puts them in order, or none do.
+Deleting an entry can leave gaps in the numbers, so only their order means anything.
+
 Rows have random ``uid``s and removals leave a row in ``tombstones``. Nothing reads
 these yet; they exist so that syncing between machines can be added later.
 
@@ -19,9 +22,11 @@ import shutil
 import sqlite3
 import unicodedata
 import uuid
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from media_memory import dates
 from media_memory.errors import MediaMemoryError
@@ -29,9 +34,36 @@ from media_memory.position import MediaType, Position, Status, describe
 
 # The SQL statements of each step, in order. The first step goes from version 1 to 2, the
 # next from 2 to 3, and so on. Never change a released step: some databases already had it.
-UPGRADES: tuple[tuple[str, ...], ...] = ()
+UPGRADES: tuple[tuple[str, ...], ...] = (
+    (
+        """
+        CREATE TABLE entry_groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE group_members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL UNIQUE,
+            group_id INTEGER NOT NULL REFERENCES entry_groups(id) ON DELETE CASCADE,
+            media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+            number INTEGER,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE (group_id, media_id)
+        )
+        """,
+        "CREATE INDEX group_members_media ON group_members(media_id)",
+    ),
+)
 
 SCHEMA_VERSION = 1 + len(UPGRADES)
+
+T = TypeVar("T")
 
 SCHEMA = """
 CREATE TABLE media (
@@ -62,6 +94,24 @@ CREATE TABLE notes (
     updated_at TEXT NOT NULL
 );
 CREATE INDEX notes_media ON notes(media_id, id);
+CREATE TABLE entry_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE group_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid TEXT NOT NULL UNIQUE,
+    group_id INTEGER NOT NULL REFERENCES entry_groups(id) ON DELETE CASCADE,
+    media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+    number INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (group_id, media_id)
+);
+CREATE INDEX group_members_media ON group_members(media_id);
 CREATE TABLE tombstones (
     uid TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -95,6 +145,14 @@ class Note:
     updated_at: str
 
 
+@dataclass(frozen=True)
+class EntryGroup:
+    id: int
+    name: str
+    ordered: bool
+    entries: list[Entry]
+
+
 def default_path() -> Path:
     if override := os.environ.get("MEDIA_MEMORY_DB"):
         return Path(override).expanduser()
@@ -107,6 +165,23 @@ def normalize(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text)
     plain = "".join(char for char in decomposed if not unicodedata.combining(char))
     return " ".join(plain.casefold().split())
+
+
+def _matches(wanted: str, items: list[T], name: Callable[[T], str]) -> list[T]:
+    """The items whose name fits best.
+
+    Tries the exact name, then its start, the start of a word, and any part of it.
+    """
+    tests = (
+        lambda text: text == wanted,
+        lambda text: text.startswith(wanted),
+        lambda text: f" {wanted}" in text,
+        lambda text: wanted in text,
+    )
+    for test in tests:
+        if matches := [item for item in items if test(normalize(name(item)))]:
+            return matches
+    return []
 
 
 def _uid() -> str:
@@ -214,13 +289,12 @@ class Store:
     def get(self, media_id: int) -> Entry:
         return next(entry for entry in self.entries() if entry.id == media_id)
 
-    def find(self, query: str) -> Entry:
+    def find(self, query: str, group: EntryGroup | None = None) -> Entry:
         """Find the one entry a query means, or explain why there isn't one.
 
-        Tries an exact title, then the start of a title, the start of a word, and any
-        part of a title. 'book:dune' limits the match to one type.
+        'book:dune' limits the match to one type, and ``group`` to the entries in it.
         """
-        entries = self.entries()
+        entries = group.entries if group else self.entries()
         wanted = normalize(query)
         prefix, colon, rest = wanted.partition(":")
         if colon and prefix in list(MediaType) and rest.strip():
@@ -230,19 +304,14 @@ class Store:
         if not wanted:
             raise MediaMemoryError("Give a title to look for.")
 
-        tests = (
-            lambda title: title == wanted,
-            lambda title: title.startswith(wanted),
-            lambda title: f" {wanted}" in title,
-            lambda title: wanted in title,
-        )
-        for test in tests:
-            matches = [entry for entry in entries if test(normalize(entry.title))]
-            if len(matches) == 1:
-                return matches[0]
-            if matches:
-                options = "\n".join(f"  {entry.type}:{entry.title}" for entry in matches)
-                raise MediaMemoryError(f"'{query}' matches more than one entry:\n{options}")
+        matches = _matches(wanted, entries, lambda entry: entry.title)
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            options = "\n".join(f"  {entry.type}:{entry.title}" for entry in matches)
+            raise MediaMemoryError(f"'{query}' matches more than one entry:\n{options}")
+        if group:
+            raise MediaMemoryError(f"Nothing in {group.name} matches '{query}'.")
         raise MediaMemoryError(f"Nothing matches '{query}'. Use 'mm add' to add it.")
 
     def search(self, text: str) -> list[Entry]:
@@ -389,3 +458,123 @@ class Store:
         if not text.strip():
             raise MediaMemoryError("The note is empty, so nothing was saved.")
         return text.strip()
+
+    # Groups
+
+    def groups(self, entry: Entry | None = None) -> list[EntryGroup]:
+        """Groups by name, or only those an entry is in. Without an order, entries go by title."""
+        entries = {item.id: item for item in self.entries()}
+        members: dict[int, list[sqlite3.Row]] = {}
+        for row in self.db.execute("SELECT * FROM group_members ORDER BY number, id"):
+            members.setdefault(row["group_id"], []).append(row)
+        groups = []
+        for row in self.db.execute("SELECT id, name FROM entry_groups"):
+            rows = members.get(row["id"], [])
+            ordered = any(member["number"] is not None for member in rows)
+            inside = [entries[member["media_id"]] for member in rows]
+            if not ordered:
+                inside.sort(key=lambda item: (normalize(item.title), item.type))
+            if entry is None or any(item.id == entry.id for item in inside):
+                groups.append(EntryGroup(row["id"], row["name"], ordered, inside))
+        return sorted(groups, key=lambda group: normalize(group.name))
+
+    def _group(self, group_id: int) -> EntryGroup:
+        return next(group for group in self.groups() if group.id == group_id)
+
+    def find_group(self, query: str) -> EntryGroup:
+        """Find the one group a query means, by any part of its name."""
+        wanted = normalize(query)
+        if not wanted:
+            raise MediaMemoryError("Give a group to look for.")
+        matches = _matches(wanted, self.groups(), lambda group: group.name)
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            options = "\n".join(f"  {group.name}" for group in matches)
+            raise MediaMemoryError(f"'{query}' matches more than one group:\n{options}")
+        raise MediaMemoryError(f"No group matches '{query}'. Use 'mm group create' to make it.")
+
+    def _check_group_name(self, name: str, ignore: int | None = None) -> str:
+        name = " ".join(name.split())
+        if not name:
+            raise MediaMemoryError("The group's name cannot be empty.")
+        for group in self.groups():
+            if normalize(group.name) == normalize(name) and group.id != ignore:
+                raise MediaMemoryError(f"There is already a group called {group.name}.")
+        return name
+
+    def create_group(self, name: str, entries: list[Entry]) -> EntryGroup:
+        name, now = self._check_group_name(name), dates.now()
+        with self.db:
+            group_id = self.db.execute(
+                "INSERT INTO entry_groups (uid, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (_uid(), name, now, now),
+            ).lastrowid
+            self._add_members(group_id, entries)
+        return self._group(group_id)
+
+    def add_to_group(self, group: EntryGroup, entries: list[Entry]) -> EntryGroup:
+        """Add entries, at the end if the group has an order."""
+        inside = {entry.id for entry in group.entries}
+        for entry in entries:
+            if entry.id in inside:
+                raise MediaMemoryError(f"{entry.title} is already in {group.name}.")
+        with self.db:
+            self._add_members(group.id, entries)
+            if group.ordered:
+                self._number_members(group.id, [*group.entries, *entries])
+        return self._group(group.id)
+
+    def _add_members(self, group_id: int, entries: list[Entry]) -> None:
+        now = dates.now()
+        self.db.executemany(
+            "INSERT INTO group_members (uid, group_id, media_id, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [(_uid(), group_id, entry.id, now, now) for entry in entries],
+        )
+
+    def _number_members(self, group_id: int, entries: list[Entry]) -> None:
+        now = dates.now()
+        self.db.executemany(
+            "UPDATE group_members SET number = ?, updated_at = ?"
+            " WHERE group_id = ? AND media_id = ?",
+            [(number, now, group_id, entry.id) for number, entry in enumerate(entries, 1)],
+        )
+
+    def order_group(self, group: EntryGroup, first: list[Entry]) -> EntryGroup:
+        """Put these entries first, in this order. The others follow in the order they had."""
+        chosen = {entry.id for entry in first}
+        rest = [entry for entry in group.entries if entry.id not in chosen]
+        with self.db:
+            self._number_members(group.id, [*first, *rest])
+        return self._group(group.id)
+
+    def clear_group_order(self, group: EntryGroup) -> EntryGroup:
+        with self.db:
+            self.db.execute(
+                "UPDATE group_members SET number = NULL, updated_at = ? WHERE group_id = ?",
+                (dates.now(), group.id),
+            )
+        return self._group(group.id)
+
+    def remove_from_group(self, group: EntryGroup, entries: list[Entry]) -> EntryGroup:
+        for entry in entries:
+            member = self.db.execute(
+                "SELECT id FROM group_members WHERE group_id = ? AND media_id = ?",
+                (group.id, entry.id),
+            ).fetchone()
+            self._delete("group_members", member["id"])
+        return self._group(group.id)
+
+    def rename_group(self, group: EntryGroup, name: str) -> EntryGroup:
+        name = self._check_group_name(name, ignore=group.id)
+        with self.db:
+            self.db.execute(
+                "UPDATE entry_groups SET name = ?, updated_at = ? WHERE id = ?",
+                (name, dates.now(), group.id),
+            )
+        return self._group(group.id)
+
+    def delete_group(self, group: EntryGroup) -> None:
+        """Delete a group but not the entries in it."""
+        self._delete("entry_groups", group.id)
