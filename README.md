@@ -121,7 +121,7 @@ uv run ruff format
 
 `packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker.
 
-To release, set the version in `pyproject.toml`, run `uv lock`, update `CHANGELOG.md`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages.
+To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes.
 
 ## License
 

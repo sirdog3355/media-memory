@@ -1,15 +1,33 @@
 # Changelog
 
-This project uses [Semantic Versioning](https://semver.org). Before 1.0.0, minor versions may include breaking changes.
+All notable changes to this project will be documented in this file.
 
-## 0.1.0
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, minor versions may include breaking changes.
 
+## [Unreleased]
+
+### Features
+
+### Changes
+
+### Bugs
+
+### Miscellaneous
+
+## [0.1.0] - 2026-12-31
 First version.
 
-- Track TV, anime, movies, manga, comics and books
-- See when you last interacted with each title, and how long ago that was
-- Change the date of your last interaction with `mm date`, or finish a title on an earlier day with `mm done --on`
-- Lists are sorted by the date shown
-- Add, read, edit and delete notes
-- Search, undo, and export to JSON or CSV
-- Linux packages for Debian, Fedora, openSUSE, Arch and their relatives
+### Features
+- Track TV, anime, movies, manga, comics and books.
+- See when you last interacted with each title, and how long ago that was. Lists are sorted by this date.
+- Change the date of your last interaction with `mm date`, or finish a title on an earlier day with `mm done --on`. ( PR [#2](https://github.com/sirdog3355/media-memory/pull/2) )
+- Add, read, edit and delete notes.
+- Search, undo, and export to JSON or CSV.
+- Linux packages for Debian, Fedora, openSUSE, Arch and their relatives, on Intel/AMD and ARM. ( PR [#3](https://github.com/sirdog3355/media-memory/pull/3) )
+
+### Known Issues
+- The packages are not signed.
+- The packages do not update themselves. To update, download and install the newer package.
+
+[Unreleased]: https://github.com/sirdog3355/media-memory/compare/v0.1.0...dev
+[0.1.0]: https://github.com/sirdog3355/media-memory/releases/tag/v0.1.0
