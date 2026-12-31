@@ -2,6 +2,11 @@
 
 This project uses [Semantic Versioning](https://semver.org). Before 1.0.0, minor versions may include breaking changes.
 
+## Unreleased
+
+- Change the date of your last interaction with `mm date`, or finish a title on an earlier day with `mm done --on`
+- Lists are sorted by the date shown
+
 ## 0.1.0
 
 First version.

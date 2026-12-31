@@ -37,12 +37,13 @@ uv tool install .
 | `mm next severance --season` | Start the next season (`--volume` for manga and comics) |
 | `mm at dune --chapter 14 --page 212` | Set exactly where you are |
 | `mm at "blade runner" --time 1:12:30` | Save your place in a movie |
-| `mm done dune` | Mark as finished |
+| `mm done dune` | Mark as finished. Add `--on yesterday` if it was another day |
+| `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
 | `mm show dune` | Show one title with its notes |
 | `mm list` | List everything. Filter with `--type` and `--status` |
 | `mm search dune` | Search titles and notes |
-| `mm undo` | Take back the last progress or status change |
+| `mm undo` | Take back the last progress, status or date change |
 | `mm rename dune "Dune Messiah"` | Change a title |
 | `mm delete dune` | Delete a title and its notes |
 | `mm export --format csv` | Export as JSON (the default) or CSV |
@@ -62,7 +63,8 @@ Each note is stamped with where you were when you wrote it.
 
 ### Good to know
 
-- "Last interaction" changes when your progress or status does. Notes keep their own dates.
+- Dates can be `2026-12-29`, `today`, `yesterday` or `"2 days ago"`.
+- "Last interaction" changes when your progress or status does, or when you set it with `mm date`. Notes keep their own dates.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 
 ## Your data

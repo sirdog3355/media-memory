@@ -127,6 +127,33 @@ def test_note_editor(mm, tmp_path, monkeypatch):
     assert "some more" in mm("note", "edit", "1")
 
 
+def test_change_the_date(mm):
+    mm("add", "Doomsday", "-t", "movie", "--status", "done")
+    mm("add", "Dune", "-t", "book", "-c", "3")
+    assert "(2 days ago)" in mm("date", "doomsday", "2 days ago")
+    shown = mm("show", "doomsday")
+    assert "Done" in shown and "(2 days ago)" in shown
+    listed = mm("list")
+    assert listed.index("Dune") < listed.index("Doomsday")
+    # The date was the last thing changed, though it is not the most recent date.
+    assert "Doomsday: back to" in mm("undo")
+    assert "(today)" in mm("show", "doomsday")
+
+
+def test_done_on_another_day(mm):
+    mm("add", "Doomsday", "-t", "movie", "--time", "1:12")
+    assert "Done · March 05, 2020 (" in mm("done", "doomsday", "--on", "2020-03-05")
+    assert "March 05, 2020" in mm("show", "doomsday")
+
+
+@pytest.mark.parametrize("day", ["9999-01-01", "2026-02-30", "soon", "", "9999999999 days ago"])
+def test_bad_dates_change_nothing(mm, day):
+    mm("add", "Dune", "-t", "book", "-c", "3")
+    mm("done", "dune", "--on", day, code=1)
+    mm("date", "dune", day, code=1)
+    assert "Active" in mm("show", "dune")
+
+
 def test_rename_and_delete(mm, db):
     mm("add", "Sevrance", "-t", "tv")
     mm("note", "add", "sev", "secret")
