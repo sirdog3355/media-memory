@@ -293,7 +293,8 @@ def at(
     if not any(value is not None for value in changes.values()):
         raise MediaMemoryError("Say where you are, for example: mm at severance -s 2 -e 5")
     position = move_to(entry.type, entry.position, changes)
-    print_line(ctx.obj.update(entry, Status.ACTIVE, position, dates.now()))
+    when = entry.last_interaction if position == entry.position else dates.now()
+    print_line(ctx.obj.update(entry, Status.ACTIVE, position, when))
 
 
 def fields(season, episode, volume, chapter, issue, page, time) -> dict[str, str | None]:
@@ -353,7 +354,7 @@ def done(
     title: Title,
     on: Annotated[str | None, typer.Option("--on", help=f"The day you finished. {Day}")] = None,
 ) -> None:
-    """Mark a title as finished, today or on another day."""
+    """Mark a title as finished. Its date stays the same unless you use --on."""
     set_status(ctx.obj, title, Status.DONE, on)
 
 
@@ -362,7 +363,9 @@ def set_status(store: Store, title: str, new_status: Status, day: str | None = N
     # A finished movie should not come back later as "Stopped at 1:12:30".
     finished_movie = entry.type is MediaType.MOVIE and new_status is Status.DONE
     position: Position = {} if finished_movie else entry.position
-    entry = store.update(entry, new_status, position, dates.parse(day))
+    # Only progress changes the date, unless the user gives one.
+    when = entry.last_interaction if day is None else dates.parse(day)
+    entry = store.update(entry, new_status, position, when)
     parts = [entry.status.capitalize()]
     if day is not None:
         parts.append(dates.describe(entry.last_interaction))

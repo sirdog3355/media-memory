@@ -255,6 +255,20 @@ def test_done_on_another_day(mm):
     assert "March 05, 2020" in mm("show", "doomsday")
 
 
+def test_only_progress_changes_the_date(mm):
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
+    for args in (("status", "dune", "paused"), ("done", "dune"), ("at", "dune", "-c", "3")):
+        mm(*args)
+        assert "Last interaction on March 05, 2020" in mm("show", "dune")
+    mm("at", "dune", "-c", "2")
+    assert "(today)" in mm("show", "dune")
+    mm("date", "dune", "none")
+    mm("status", "dune", "paused")
+    assert "No date" in mm("show", "dune")
+    mm("done", "dune", "--on", "today")
+    assert "(today)" in mm("show", "dune")
+
+
 def test_no_date(mm):
     mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
     mm("add", "Alien", "-t", "movie")
