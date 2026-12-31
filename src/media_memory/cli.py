@@ -7,6 +7,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from enum import StrEnum
 from pathlib import Path
@@ -104,18 +105,30 @@ def print_entry(entry: Entry, notes: list[Note]) -> None:
             print_note(note)
 
 
+def editor_environment() -> dict[str, str]:
+    """The user's environment, without what the packaged app adds for its own libraries."""
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False):
+        # PyInstaller saves the user's own value, if any, under this name.
+        original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        env.pop("LD_LIBRARY_PATH", None)
+        if original is not None:
+            env["LD_LIBRARY_PATH"] = original
+    return env
+
+
 def edit_text(text: str = "") -> str:
     """Open the user's editor and return what they saved."""
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
     if not editor:
-        editor = next((name for name in ("nano", "vi", "notepad") if shutil.which(name)), None)
+        editor = next((name for name in ("nano", "vi") if shutil.which(name)), None)
     if not editor:
         raise MediaMemoryError("No editor found. Set EDITOR, or put the text in the command.")
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "note.md"
         path.write_text(text, encoding="utf-8")
         try:
-            subprocess.run([*shlex.split(editor), str(path)], check=True)
+            subprocess.run([*shlex.split(editor), str(path)], check=True, env=editor_environment())
         except (OSError, subprocess.CalledProcessError) as error:
             raise MediaMemoryError(f"The editor failed, so nothing was saved: {error}") from error
         return path.read_text(encoding="utf-8")

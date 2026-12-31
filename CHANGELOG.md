@@ -16,3 +16,4 @@ First version.
 - See when you last interacted with each title, and how long ago that was
 - Add, read, edit and delete notes
 - Search, undo, and export to JSON or CSV
+- Linux packages for Debian, Fedora, openSUSE, Arch and their relatives
