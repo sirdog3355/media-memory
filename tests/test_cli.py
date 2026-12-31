@@ -63,6 +63,39 @@ def test_plain_mm_shows_only_active(mm):
     assert "Saga" not in mm("list", "--type", "book")
 
 
+def test_list_order(mm):
+    for title in ("Zodiac", "Élite", "dune", "Fargo", "Alien"):
+        mm("add", title, "-t", "movie")
+
+    def order(*args):
+        return [line.split()[1] for line in mm(*args).splitlines()[1:]]
+
+    by_title = ["Alien", "dune", "Élite", "Fargo", "Zodiac"]
+    recent = ["Alien", "Fargo", "dune", "Élite", "Zodiac"]
+    assert order("list") == order("list", "--sort", "title") == by_title
+    assert order("list", "--sort", "recent") == recent
+    assert order("search", "") == recent
+    mm("list", "--sort", "other", code=2)
+
+
+def test_list_order_by_type_status_and_date_added(mm):
+    mm("add", "Dune", "-t", "book", "--status", "done")
+    mm("add", "Severance", "-t", "tv", "--status", "active")
+    mm("add", "Alien", "-t", "movie", "--status", "done")
+    mm("add", "Berserk", "-t", "manga", "--status", "planned")
+    mm("add", "Fargo", "-t", "tv", "--status", "paused")
+    mm("date", "fargo", "2020-03-05")
+    mm("next", "severance")
+
+    def order(sort):
+        return [line.split()[1] for line in mm("list", "--sort", sort).splitlines()[1:]]
+
+    assert order("type") == ["Fargo", "Severance", "Alien", "Berserk", "Dune"]
+    assert order("status") == ["Berserk", "Severance", "Fargo", "Alien", "Dune"]
+    # Later interactions do not change when a title was added.
+    assert order("added") == ["Fargo", "Berserk", "Alien", "Severance", "Dune"]
+
+
 def test_finding_titles(mm):
     mm("add", "Dune", "-t", "book")
     mm("add", "Dune", "-t", "movie")
@@ -133,7 +166,7 @@ def test_change_the_date(mm):
     assert "(2 days ago)" in mm("date", "doomsday", "2 days ago")
     shown = mm("show", "doomsday")
     assert "Done" in shown and "(2 days ago)" in shown
-    listed = mm("list")
+    listed = mm("list", "--sort", "recent")
     assert listed.index("Dune") < listed.index("Doomsday")
     # The date was the last thing changed, though it is not the most recent date.
     assert "Doomsday: back to" in mm("undo")

@@ -22,7 +22,7 @@ from typer.core import TyperGroup
 from media_memory import __version__, dates
 from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType, Position, Status, advance, move_to
-from media_memory.store import Entry, Note, Store, default_path
+from media_memory.store import Entry, Note, Store, default_path, normalize
 
 
 class Group(TyperGroup):
@@ -289,20 +289,47 @@ def show(ctx: typer.Context, title: Title) -> None:
     print_entry(entry, ctx.obj.notes(entry))
 
 
+class SortOrder(StrEnum):
+    TITLE = "title"
+    RECENT = "recent"
+    ADDED = "added"
+    TYPE = "type"
+    STATUS = "status"
+
+
+def sort_entries(entries: list[Entry], order: SortOrder) -> list[Entry]:
+    """Sort entries that are in the store's order, most recent interaction first."""
+    if order is SortOrder.RECENT:
+        return entries
+    if order is SortOrder.ADDED:
+        return sorted(entries, key=lambda entry: (entry.added, entry.id), reverse=True)
+    entries = sorted(entries, key=lambda entry: (normalize(entry.title), entry.type))
+    # Types and statuses go in the order the help lists them, by title within each.
+    if order is SortOrder.TYPE:
+        entries.sort(key=lambda entry: list(MediaType).index(entry.type))
+    elif order is SortOrder.STATUS:
+        entries.sort(key=lambda entry: list(Status).index(entry.status))
+    return entries
+
+
 @app.command("list")
 def list_(
     ctx: typer.Context,
     media_type: Annotated[MediaType | None, typer.Option("--type", "-t")] = None,
     status: Annotated[Status | None, typer.Option("--status")] = None,
+    sort: Annotated[
+        SortOrder,
+        typer.Option(help="'recent' is by last interaction. It and 'added' are newest first."),
+    ] = SortOrder.TITLE,
 ) -> None:
-    """List everything, most recent first."""
+    """List everything, by title unless you choose another order."""
     entries = [
         entry
         for entry in ctx.obj.entries()
         if media_type in (None, entry.type) and status in (None, entry.status)
     ]
     if entries:
-        print_table(entries)
+        print_table(sort_entries(entries, sort))
     else:
         typer.echo("Nothing to list.")
 

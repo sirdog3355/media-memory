@@ -76,7 +76,7 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
 | `mm show dune` | Show one title with its notes |
-| `mm list` | List everything. Filter with `--type` and `--status` |
+| `mm list` | List everything by title. Filter with `--type` and `--status`, or change the order with `--sort`: `title`, `recent`, `added`, `type`, `status` |
 | `mm search dune` | Search titles and notes |
 | `mm undo` | Take back the last progress, status or date change |
 | `mm rename dune "Dune Messiah"` | Change a title |

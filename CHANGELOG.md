@@ -8,9 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Features
 - Add a title you last watched or read on an earlier day with `mm add --date`. ( PR [#16](https://github.com/sirdog3355/media-memory/pull/16) )
+- Choose the order of `mm list` with `--sort`: `title`, `recent`, `added`, `type` or `status`. ( PR [#18](https://github.com/sirdog3355/media-memory/pull/18) )
 
 ### Changes
 - `mm show` now says "Last interaction on" before the date, without a colon. ( PR [#15](https://github.com/sirdog3355/media-memory/pull/15) )
+- `mm list` is sorted by title by default. Use `--sort recent` for the previous order, most recent interaction first. ( PR [#18](https://github.com/sirdog3355/media-memory/pull/18) )
 
 ### Bugs
 
