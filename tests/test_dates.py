@@ -31,3 +31,8 @@ def test_ago_across_a_short_month():
 
 def test_describe_uses_full_month_and_two_digit_day():
     assert describe("2026-12-05T12:00:00+00:00", TODAY) == "December 05, 2026 (26 days ago)"
+
+
+def test_describe_can_shorten_the_month():
+    described = describe("2026-12-05T12:00:00+00:00", TODAY, short=True)
+    assert described == "Dec 05, 2026 (26 days ago)"

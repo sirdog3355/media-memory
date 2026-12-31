@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changes
 - `mm show` now says "Last interaction on" before the date, without a colon. ( PR [#15](https://github.com/sirdog3355/media-memory/pull/15) )
+- Lists fit in narrower terminals: months are abbreviated, and only titles and positions wrap. ( PR [#20](https://github.com/sirdog3355/media-memory/pull/20) )
 
 ### Bugs
 
