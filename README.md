@@ -41,16 +41,36 @@ Rewatch the ending before continuing
 
 Media Memory runs on Linux.
 
+### Fedora, RHEL, Rocky
+
+Add the repository once, then install:
+
+```
+sudo curl -fsSLo /etc/yum.repos.d/media-memory.repo https://sirdog3355.github.io/media-memory/rpm/media-memory.repo
+sudo dnf install media-memory
+```
+
+New versions then arrive with `sudo dnf upgrade`, like the rest of your system.
+
+### openSUSE
+
+```
+sudo zypper addrepo https://sirdog3355.github.io/media-memory/rpm/media-memory.repo
+sudo zypper install media-memory
+```
+
+New versions then arrive with `sudo zypper update`.
+
+### Debian, Ubuntu, Arch
+
 Download the package for your distribution from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. Each comes in a 64-bit Intel/AMD version (`amd64` or `x86_64`) and an ARM version (`arm64` or `aarch64`).
 
 | Distribution | Command |
 |---|---|
 | Debian, Ubuntu, Mint | `sudo apt install ./media-memory_*.deb` |
-| Fedora, RHEL, Rocky | `sudo dnf install ./media-memory-*.rpm` |
-| openSUSE | `sudo zypper install --allow-unsigned-rpm ./media-memory-*.rpm` |
 | Arch, Manjaro | `sudo pacman -U ./media-memory-*.pkg.tar.zst` |
 
-The packages are not signed. To update, download and install the newer package.
+These packages are not signed. To update, download and install the newer package.
 
 ### Other distributions
 
@@ -121,9 +141,9 @@ uv run ruff format
 
 `uv run mm` uses your real data unless you set `MEDIA_MEMORY_DB`.
 
-`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker.
+`packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through the RPM repository.
 
-To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes.
+To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes. It also signs the RPMs with the `RPM_SIGNING_KEY` secret and updates the repository on GitHub Pages.
 
 ## License
 
