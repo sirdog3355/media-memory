@@ -16,9 +16,16 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def parse(text: str) -> str:
-    """Turn a day the user typed into a timestamp."""
+def parse(text: str | None) -> str | None:
+    """Turn a day the user typed into a timestamp, or None if they typed 'none'.
+
+    Without any text it is the current time.
+    """
+    if text is None:
+        return now()
     wanted = " ".join(text.lower().split())
+    if wanted == "none":
+        return None
     today = datetime.now().astimezone().date()
     days_ago = re.fullmatch(r"([0-9]+) days? ago", wanted)
     try:
@@ -38,7 +45,7 @@ def parse(text: str) -> str:
         return datetime.combine(day, time(12)).astimezone(UTC).isoformat(timespec="seconds")
     except (ValueError, OverflowError) as error:
         raise MediaMemoryError(
-            f"'{text}' is not a date. Use 2026-12-29, yesterday or '2 days ago'."
+            f"'{text}' is not a date. Use 2026-12-29, yesterday, '2 days ago' or none."
         ) from error
 
 
@@ -77,11 +84,13 @@ def ago(then: date, today: date, exact: bool = False) -> str:
     return f"{', '.join(shown)} ago"
 
 
-def describe(timestamp: str, today: date | None = None, short: bool = False) -> str:
+def describe(timestamp: str | None, today: date | None = None, short: bool = False) -> str:
     """Format a stored timestamp, e.g. ``December 28, 2026 (3 days ago)``.
 
     ``short`` abbreviates the month, as in ``Dec 28, 2026 (3 days ago)``.
     """
+    if timestamp is None:
+        return "No date"
     then = datetime.fromisoformat(timestamp).astimezone().date()
     today = today or datetime.now().astimezone().date()
     month = MONTHS[then.month - 1]

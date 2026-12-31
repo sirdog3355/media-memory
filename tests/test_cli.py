@@ -255,6 +255,34 @@ def test_done_on_another_day(mm):
     assert "March 05, 2020" in mm("show", "doomsday")
 
 
+def test_no_date(mm):
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
+    mm("add", "Alien", "-t", "movie")
+    assert mm("date", "alien", "None") == "Alien · No date\n"
+    assert "\nNo date\n" in mm("show", "alien")
+    # Without a date it goes last, though it was changed last.
+    lines = mm("list", "--sort", "recent").splitlines()
+    assert "Dune" in lines[2]
+    assert "Alien" in lines[3] and lines[3].rstrip().endswith("No date")
+    exported = {entry["title"]: entry["last_interaction"] for entry in json.loads(mm("export"))}
+    assert exported["Alien"] is None and exported["Dune"].startswith("2020-03-05")
+    assert "Alien,movie,planned,Not started,,," in mm("export", "-f", "csv")
+
+    mm("date", "alien", "2020-03-05")
+    assert mm("undo", "alien") == "Alien: back to no date\n"
+    assert "(today)" in mm("undo", "alien")
+
+
+def test_add_and_finish_without_a_date(mm):
+    added = mm("add", "Dune", "-t", "book", "-c", "3", "--date", "none")
+    assert added == "Dune · Chapter 3 · No date\n"
+    # Progress sets a date again.
+    mm("next", "dune")
+    assert "(today)" in mm("show", "dune")
+    assert mm("done", "dune", "--on", "none") == "Dune · Done · No date\n"
+    assert "No date" in mm("show", "dune")
+
+
 @pytest.mark.parametrize("day", ["9999-01-01", "2026-02-30", "soon", "", "9999999999 days ago"])
 def test_bad_dates_change_nothing(mm, day):
     mm("add", "Dune", "-t", "book", "-c", "3")
@@ -507,6 +535,13 @@ def test_metadata_can_be_added_to_an_old_database(mm, old_db):
     mm("meta", "dune", "--creator", "Frank Herbert")
     shown = mm("show", "dune")
     assert "By Frank Herbert" in shown and "Shadout Mapes" in shown
+
+
+def test_date_can_be_removed_in_an_old_database(mm, old_db):
+    before = mm("show", "dune")
+    assert "No date" in mm("date", "dune", "none")
+    mm("undo", "dune")
+    assert mm("show", "dune") == before
 
 
 def test_failed_upgrade_changes_nothing(mm, old_db, monkeypatch):

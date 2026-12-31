@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Features
+- Remove the date of a title with `mm date dune none`. `mm done --on` and `mm add --date` also accept `none`. ( PR [#36](https://github.com/sirdog3355/media-memory/pull/36) )
 
 ### Changes
 

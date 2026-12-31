@@ -71,7 +71,7 @@ ForeignTitle = Annotated[
     str | None, typer.Option("--foreign-title", help="Its title in another language.")
 ]
 Isbn = Annotated[str | None, typer.Option("--isbn", help="Books, manga and comics.")]
-Day = "Such as 2026-12-29, yesterday or '2 days ago'."
+Day = "Such as 2026-12-29, yesterday, '2 days ago', or none for no date."
 Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask first.")]
 
 
@@ -147,7 +147,8 @@ def print_entry(entry: Entry, notes: list[Note], groups: list[EntryGroup]) -> No
     has_position = bool(entry.position) and entry.type is not MediaType.MOVIE
     if entry.status is not Status.DONE or has_position:
         out.print(Text(entry.where))
-    out.print(Text(f"Last interaction on {dates.describe(entry.last_interaction)}"))
+    when = entry.last_interaction
+    out.print(Text(f"Last interaction on {dates.describe(when)}" if when else "No date"))
     for line in metadata.describe(entry.metadata):
         out.print(Text(line))
     for group in groups:
@@ -247,13 +248,12 @@ def add(
     """Add a title, and where you are in it if you have started."""
     position = move_to(media_type, {}, fields(season, episode, volume, chapter, issue, page, time))
     status = status or (Status.ACTIVE if position else Status.PLANNED)
-    when = None if day is None else dates.parse(day)
     details = metadata.change(
         media_type, {}, metadata_fields(creator, released, foreign_title, isbn)
     )
-    entry = ctx.obj.add(title, media_type, status, position, when, details)
+    entry = ctx.obj.add(title, media_type, status, position, dates.parse(day), details)
     parts = [entry.where]
-    if when:
+    if day is not None:
         parts.append(dates.describe(entry.last_interaction))
     console().print(Text.assemble((entry.title, "bold"), " · ", " · ".join(parts)))
 
@@ -272,7 +272,7 @@ def next_(
     entry = ctx.obj.find(title)
     group = "season" if season else "volume" if volume else None
     position = advance(entry.type, entry.position, count, group)
-    print_line(ctx.obj.update(entry, Status.ACTIVE, position))
+    print_line(ctx.obj.update(entry, Status.ACTIVE, position, dates.now()))
 
 
 @app.command()
@@ -293,7 +293,7 @@ def at(
     if not any(value is not None for value in changes.values()):
         raise MediaMemoryError("Say where you are, for example: mm at severance -s 2 -e 5")
     position = move_to(entry.type, entry.position, changes)
-    print_line(ctx.obj.update(entry, Status.ACTIVE, position))
+    print_line(ctx.obj.update(entry, Status.ACTIVE, position, dates.now()))
 
 
 def fields(season, episode, volume, chapter, issue, page, time) -> dict[str, str | None]:
@@ -354,17 +354,17 @@ def done(
     on: Annotated[str | None, typer.Option("--on", help=f"The day you finished. {Day}")] = None,
 ) -> None:
     """Mark a title as finished, today or on another day."""
-    set_status(ctx.obj, title, Status.DONE, None if on is None else dates.parse(on))
+    set_status(ctx.obj, title, Status.DONE, on)
 
 
-def set_status(store: Store, title: str, new_status: Status, when: str | None = None) -> None:
+def set_status(store: Store, title: str, new_status: Status, day: str | None = None) -> None:
     entry = store.find(title)
     # A finished movie should not come back later as "Stopped at 1:12:30".
     finished_movie = entry.type is MediaType.MOVIE and new_status is Status.DONE
     position: Position = {} if finished_movie else entry.position
-    entry = store.update(entry, new_status, position, when)
+    entry = store.update(entry, new_status, position, dates.parse(day))
     parts = [entry.status.capitalize()]
-    if when:
+    if day is not None:
         parts.append(dates.describe(entry.last_interaction))
     console().print(Text.assemble((entry.title, "bold"), " · ", " · ".join(parts)))
 
@@ -463,7 +463,8 @@ def undo(
     """Take back the last progress, status or date change."""
     before, after = ctx.obj.undo(ctx.obj.find(title) if title else None)
     if (before.where, before.status) == (after.where, after.status):
-        typer.echo(f"{after.title}: back to {dates.describe(after.last_interaction)}")
+        when = after.last_interaction
+        typer.echo(f"{after.title}: back to {dates.describe(when) if when else 'no date'}")
         return
     typer.echo(
         f"{after.title}: back to {after.where} ({after.status})"
