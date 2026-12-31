@@ -43,6 +43,10 @@ jobs:
       - run: packaging/build.sh
       - name: Try the packages on real distributions
         run: for image in ${{ matrix.images }}; do packaging/test.sh "$image"; done
+      - name: Install the repository tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq createrepo-c rpm
+      - name: Try updating from a repository
+        run: packaging/test-repository.sh fedora:latest rockylinux/rockylinux:9 opensuse/leap:15.6
       - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.arch }}
@@ -61,6 +65,26 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Install the repository tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq createrepo-c rpm
+      - name: Build the RPM repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RPM_SIGNING_KEY: ${{ secrets.RPM_SIGNING_KEY }}
+        run: |
+          mkdir -p site/rpm
+          # Keep the two releases before this one, for machines with an older package list.
+          # GitHub Pages sites are limited to 1 GB.
+          for tag in $(gh release list --exclude-drafts --exclude-pre-releases --limit 2 --json tagName --jq '.[].tagName'); do
+              gh release download "$tag" --pattern '*.rpm' --dir site/rpm
+          done
+          cp dist/*.rpm site/rpm/
+          packaging/repository.sh site/rpm https://sirdog3355.github.io/media-memory/rpm
+          # The release gets the signed packages too.
+          for package in dist/*.rpm; do cp "site/rpm/${package##*/}" dist/; done
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,3 +93,15 @@ jobs:
           cd dist
           sha256sum * > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file ../notes.md
+
+  repository:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://sirdog3355.github.io/media-memory/rpm/media-memory.repo
+    steps:
+      - uses: actions/deploy-pages@v5
