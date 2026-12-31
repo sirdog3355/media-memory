@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Record the creator, release date, foreign title and ISBN of a title with `mm meta` or `mm add`. All are optional, and `mm search` also looks at creators and foreign titles. ( PR [#32](https://github.com/sirdog3355/media-memory/pull/32) )
 
 ### Changes
+- Lists have a line between the column names and the titles. ( PR [#33](https://github.com/sirdog3355/media-memory/pull/33) )
 
 ### Bugs
 

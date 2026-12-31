@@ -79,8 +79,17 @@ def test_list_keeps_each_title_on_one_line(mm, monkeypatch):
     mm("add", "Modern Family", "-t", "tv", "-s", "5", "-e", "12")
     mm("date", "modern", "24 days ago")
     lines = mm("list").splitlines()
-    assert len(lines) == 3
-    assert "Season 5, Episode 12" in lines[2] and lines[2].rstrip().endswith("(24 days ago)")
+    assert len(lines) == 4
+    assert "Season 5, Episode 12" in lines[3] and lines[3].rstrip().endswith("(24 days ago)")
+
+
+def test_line_between_headings_and_entries(mm):
+    mm("add", "Severance", "-t", "tv", "-e", "1")
+    mm("group", "create", "Favorites", "severance")
+    for args in ((), ("list",), ("search", "sev"), ("group", "show", "favorites")):
+        headings, line, entry = mm(*args).splitlines()[-3:]
+        assert headings.startswith("Type") and "Severance" in entry
+        assert set(line) == {"─"} and len(line) == len(headings)
 
 
 def test_narrow_list_wraps_titles_but_not_dates(mm, monkeypatch):
@@ -113,7 +122,7 @@ def test_list_order(mm):
         mm("add", title, "-t", "movie")
 
     def order(*args):
-        return [line.split()[1] for line in mm(*args).splitlines()[1:]]
+        return [line.split()[1] for line in mm(*args).splitlines()[2:]]
 
     by_title = ["Alien", "dune", "Élite", "Fargo", "Zodiac"]
     recent = ["Alien", "Fargo", "dune", "Élite", "Zodiac"]
@@ -133,7 +142,7 @@ def test_list_order_by_type_status_and_date_added(mm):
     mm("next", "severance")
 
     def order(sort):
-        return [line.split()[1] for line in mm("list", "--sort", sort).splitlines()[1:]]
+        return [line.split()[1] for line in mm("list", "--sort", sort).splitlines()[2:]]
 
     assert order("type") == ["Fargo", "Severance", "Alien", "Berserk", "Dune"]
     assert order("status") == ["Berserk", "Severance", "Fargo", "Alien", "Dune"]
@@ -354,9 +363,9 @@ def series(mm):
 
 
 def titles_in(output):
-    """The titles in a group's table, without its two heading lines."""
+    """The titles in a group's table, without the group's name, the headings and the line."""
     names = ("Eragon", "Eldest", "Brisingr", "Inheritance")
-    return [next(n for n in names if n in line) for line in output.splitlines()[2:]]
+    return [next(n for n in names if n in line) for line in output.splitlines()[3:]]
 
 
 def test_group_holds_any_type_and_needs_no_order(mm, series):

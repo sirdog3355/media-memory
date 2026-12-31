@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich import box
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
@@ -82,7 +83,14 @@ def console() -> Console:
 
 
 def print_table(entries: list[Entry], numbered: bool = False) -> None:
-    table = Table(box=None, padding=(0, 2, 0, 0), pad_edge=False, header_style="bold")
+    # A line under the headings. Rich uses plain dashes where the terminal is not UTF-8.
+    table = Table(
+        box=box.SIMPLE_HEAD,
+        show_edge=False,
+        padding=(0, 1, 0, 0),
+        pad_edge=False,
+        header_style="bold",
+    )
     if numbered:
         table.add_column("#", no_wrap=True, justify="right")
     for heading in ("Type", "Title", "Where", "Status", "Last interaction"):
