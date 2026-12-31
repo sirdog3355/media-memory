@@ -68,6 +68,7 @@ class Entry:
     status: Status
     position: Position
     last_interaction: str
+    added: str
 
     @property
     def where(self) -> str:
@@ -131,7 +132,8 @@ class Store:
         """All entries, most recent interaction first."""
         rows = self.db.execute(
             """
-            SELECT m.id, m.title, m.type, e.status, e.position, e.created_at
+            SELECT m.id, m.title, m.type, m.created_at AS added,
+                e.status, e.position, e.created_at
             FROM media m
             JOIN events e ON e.id = (SELECT MAX(id) FROM events WHERE media_id = m.id)
             ORDER BY e.created_at DESC, e.id DESC
@@ -145,6 +147,7 @@ class Store:
                 Status(row["status"]),
                 json.loads(row["position"]),
                 row["created_at"],
+                row["added"],
             )
             for row in rows
         ]
