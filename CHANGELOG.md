@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Features
+
+### Changes
+
+### Bugs
+
+### Miscellaneous
+
+## [0.2.0] - 2026-12-31
+
+### Features
 - Add a title you last watched or read on an earlier day with `mm add --date`. ( PR [#16](https://github.com/sirdog3355/media-memory/pull/16) )
 - Choose the order of `mm list` with `--sort`: `title`, `recent`, `added`, `type` or `status`. ( PR [#18](https://github.com/sirdog3355/media-memory/pull/18) )
 - Show exact years, months and days in relative dates by setting `MEDIA_MEMORY_DATES=precise`. ( PR [#19](https://github.com/sirdog3355/media-memory/pull/19) )
@@ -18,9 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `mm list` is sorted by title by default. Use `--sort recent` for the previous order, most recent interaction first. ( PR [#18](https://github.com/sirdog3355/media-memory/pull/18) )
 - `mm show` no longer repeats "Watched" or "Finished" below a title already marked done. ( PR [#17](https://github.com/sirdog3355/media-memory/pull/17) )
 
-### Bugs
-
-### Miscellaneous
+### Known Issues
+- The Debian and Arch packages are not signed and do not update themselves. To update, download and install the newer package.
 
 ## [0.1.0] - 2026-12-31
 First version.
@@ -37,5 +46,6 @@ First version.
 - The packages are not signed.
 - The packages do not update themselves. To update, download and install the newer package.
 
-[Unreleased]: https://github.com/sirdog3355/media-memory/compare/v0.1.0...dev
+[Unreleased]: https://github.com/sirdog3355/media-memory/compare/v0.2.0...dev
+[0.2.0]: https://github.com/sirdog3355/media-memory/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/sirdog3355/media-memory/releases/tag/v0.1.0
