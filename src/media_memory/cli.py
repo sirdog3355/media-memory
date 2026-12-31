@@ -180,11 +180,19 @@ def add(
     issue: Issue = None,
     page: Page = None,
     time: Time = None,
+    day: Annotated[
+        str | None, typer.Option("--date", help=f"The day of your last interaction. {Day}")
+    ] = None,
 ) -> None:
     """Add a title, and where you are in it if you have started."""
     position = move_to(media_type, {}, fields(season, episode, volume, chapter, issue, page, time))
     status = status or (Status.ACTIVE if position else Status.PLANNED)
-    print_line(ctx.obj.add(title, media_type, status, position))
+    when = None if day is None else dates.parse(day)
+    entry = ctx.obj.add(title, media_type, status, position, when)
+    parts = [entry.where]
+    if when:
+        parts.append(dates.describe(entry.last_interaction))
+    console().print(Text.assemble((entry.title, "bold"), " · ", " · ".join(parts)))
 
 
 @app.command("next")

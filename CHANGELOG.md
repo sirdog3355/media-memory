@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Features
+- Add a title you last watched or read on an earlier day with `mm add --date`. ( PR [#16](https://github.com/sirdog3355/media-memory/pull/16) )
 
 ### Changes
 
