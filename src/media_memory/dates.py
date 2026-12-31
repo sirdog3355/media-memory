@@ -77,8 +77,14 @@ def ago(then: date, today: date, exact: bool = False) -> str:
     return f"{', '.join(shown)} ago"
 
 
-def describe(timestamp: str, today: date | None = None) -> str:
-    """Format a stored timestamp, e.g. ``December 28, 2026 (3 days ago)``."""
+def describe(timestamp: str, today: date | None = None, short: bool = False) -> str:
+    """Format a stored timestamp, e.g. ``December 28, 2026 (3 days ago)``.
+
+    ``short`` abbreviates the month, as in ``Dec 28, 2026 (3 days ago)``.
+    """
     then = datetime.fromisoformat(timestamp).astimezone().date()
     today = today or datetime.now().astimezone().date()
-    return f"{MONTHS[then.month - 1]} {then.day:02d}, {then.year} ({ago(then, today, precise())})"
+    month = MONTHS[then.month - 1]
+    if short:
+        month = month[:3]
+    return f"{month} {then.day:02d}, {then.year} ({ago(then, today, precise())})"

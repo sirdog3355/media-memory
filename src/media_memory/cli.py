@@ -67,9 +67,11 @@ def console() -> Console:
 
 
 def print_table(entries: list[Entry]) -> None:
-    table = Table(box=None, padding=(0, 2, 0, 0), header_style="bold")
+    table = Table(box=None, padding=(0, 2, 0, 0), pad_edge=False, header_style="bold")
     for heading in ("Type", "Title", "Where", "Status", "Last interaction"):
-        table.add_column(heading)
+        # In a narrow terminal only titles and positions wrap, without losing any letters.
+        wraps = heading in ("Title", "Where")
+        table.add_column(heading, no_wrap=not wraps, overflow="fold" if wraps else "ellipsis")
     for entry in entries:
         # Text, not str, so that brackets in a title are not read as styling.
         table.add_row(
@@ -77,7 +79,7 @@ def print_table(entries: list[Entry]) -> None:
             Text(entry.title, style="bold"),
             Text(entry.where),
             Text(entry.status.capitalize()),
-            Text(dates.describe(entry.last_interaction), style="dim"),
+            Text(dates.describe(entry.last_interaction, short=True), style="dim"),
         )
     console().print(table)
 

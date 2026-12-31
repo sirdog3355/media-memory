@@ -71,6 +71,25 @@ def test_next_updates_last_interaction(mm, monkeypatch):
     assert "(today)" in mm("show", "severance")
 
 
+def test_list_keeps_each_title_on_one_line(mm, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "88")
+    mm("add", "Avengers: Doomsday", "-t", "movie")
+    mm("add", "Modern Family", "-t", "tv", "-s", "5", "-e", "12")
+    mm("date", "modern", "24 days ago")
+    lines = mm("list").splitlines()
+    assert len(lines) == 3
+    assert "Season 5, Episode 12" in lines[2] and lines[2].rstrip().endswith("(24 days ago)")
+
+
+def test_narrow_list_wraps_titles_but_not_dates(mm, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "60")
+    mm("add", "Avengers: Doomsday", "-t", "movie")
+    mm("date", "avengers", "2020-03-05")
+    listed = mm("list")
+    assert "Mar 05, 2020 (" in listed and "years ago)" in listed
+    assert "…" not in listed
+
+
 def test_notes_do_not_count_as_an_interaction(mm, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
