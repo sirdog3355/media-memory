@@ -1,6 +1,6 @@
 [project]
 name = "media-memory"
-version = "0.0.0.dev0"
+dynamic = ["version"]
 description = "A command-line tool that remembers where you were in your shows, movies, manga, comics and books."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,8 +17,21 @@ mm = "media_memory.cli:app"
 media-memory = "media_memory.cli:app"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+version_scheme = "no-guess-dev"
+fallback_version = "0.0.0.dev0"
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" },
+    { git = { commit = true, tags = true } },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

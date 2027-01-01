@@ -9,8 +9,6 @@ case "$(uname -m)" in
     aarch64) ARCH=arm64 ;;
     *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
 esac
-VERSION=$(uv version --short)
-export ARCH VERSION
 
 # uv's own Python runs on older distributions than the build machine's would.
 # The metadata carries the version number and the licenses of the bundled libraries.
@@ -24,6 +22,10 @@ uv run --isolated --locked --no-default-groups --group package --managed-python 
 # The packages depend on the distribution's own copy instead.
 rm -f build/app/mm/_internal/libgcc_s.so.1
 
+# Package the version embedded in the executable.
+banner=$(build/app/mm/mm --version)
+VERSION=${banner#mm }
+export ARCH VERSION
 mkdir -p dist
 for format in deb rpm archlinux; do
     nfpm package --config packaging/nfpm.yaml --packager "$format" --target dist/

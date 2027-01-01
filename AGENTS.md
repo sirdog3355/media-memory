@@ -18,8 +18,8 @@ These rules apply to every coding agent, whichever model or tool it runs on.
 
 - A release is one pull request, from `dev` into `main`, and then a tag. Never
   open a separate pull request to prepare one.
-- Choose the version when tagging `main` with `vX.Y.Z`. The build sets the
-  version in its own checkout. Leave the development version at `0.0.0.dev0`.
+- Choose the version when tagging `main` with `vX.Y.Z`. Source installs and
+  Linux packages derive their version from Git. Never bump it by hand.
 - Add changelog entries under `## [Unreleased]`. When first adding an entry
   after a release, move the previous entries under a heading with the actual
   released version and date, and update the comparison links at the bottom.

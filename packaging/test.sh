@@ -16,11 +16,12 @@ case "$1" in
     *) echo "Unknown image: $1" >&2; exit 1 ;;
 esac
 
+expected=$(uv run --locked --no-dev mm --version)
 docker run --rm -v "$PWD/dist:/dist:ro" "$1" sh -euc "
     export DEBIAN_FRONTEND=noninteractive
     ($install) >/tmp/log 2>&1 || { cat /tmp/log; exit 1; }
-    mm --version | grep -Fx 'mm $(uv version --short)'
-    media-memory --version | grep -Fx 'mm $(uv version --short)'
+    mm --version | grep -Fx '$expected'
+    media-memory --version | grep -Fx '$expected'
     mm add Pokémon --type anime --episode 4
     mm next pokemon | grep 'Episode 5'
     printf '#!/bin/sh\necho \"libs=\$LD_LIBRARY_PATH.\" > \"\$1\"\n' > /tmp/editor

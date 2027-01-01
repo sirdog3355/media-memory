@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Changes
-- Linux packages and `mm --version` now take their release version from the Git tag.
+- Source installs and Linux packages now take their release version from the Git tag.
 
 ## [0.4.0] - 2027-01-01
 

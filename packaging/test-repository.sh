@@ -26,7 +26,8 @@ cp dist/*.rpm "$work/new/rpm/"
 cp dist/*.deb "$work/new/deb/pool/"
 packaging/repository.sh "$work/old" file:///repo
 packaging/repository.sh "$work/new" file:///repo
-version=$(uv version --short)
+banner=$(build/app/mm/mm --version)
+version=${banner#mm }
 
 for image; do
     installed="rpm -q --qf '%{version}-%{release}' media-memory"

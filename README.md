@@ -211,7 +211,7 @@ uv run ruff format
 
 `packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through a package repository.
 
-To release, merge `dev` into `main` and push a tag such as `v0.5.0` on the merged commit. GitHub Actions takes the version from the tag, builds, tests and publishes the packages, and uses the `[Unreleased]` section of the changelog as the release notes. GitHub Actions also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages. Versions before 1.0.0 are marked as pre-releases. Local development uses `0.0.0.dev0`.
+To release, merge `dev` into `main` and push a tag such as `v0.5.0` on the merged commit. GitHub Actions takes the version from the tag, builds, tests and publishes the packages, and uses the `[Unreleased]` section of the changelog as the release notes. GitHub Actions also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages. Versions before 1.0.0 are marked as pre-releases. Installing from a Git checkout at a release tag gives the same version as the published packages. Untagged commits get a development version.
 
 ## License
 
