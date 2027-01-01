@@ -112,6 +112,7 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm list` | List everything by title. Filter with `--type` and `--status`, or change the order with `--sort`: `title`, `recent`, `added`, `type`, `status` |
 | `mm search dune` | Search titles, foreign titles, creators and notes |
 | `mm undo` | Take back the last progress, status or date change |
+| `mm history` | Show [what changed](#history) in the last 7 days. Add a title, such as `mm history dune`, to see only its changes |
 | `mm rename dune "Dune Messiah"` | Change a title |
 | `mm delete dune` | Delete a title and its notes |
 | `mm export --format csv` | Export as JSON (the default) or CSV |
@@ -156,6 +157,18 @@ All of it is optional. Use these options with `mm add` or `mm meta`:
 | `--isbn 978-0-441-01359-3` | Books, manga and comics only |
 
 `mm meta dune` shows what is set. To clear something, give it empty text, such as `--creator ""`.
+
+### History
+
+If you change something by accident, `mm history` shows what it was before. It covers titles, notes and groups, including deleted ones, with the newest change at the bottom:
+
+```
+$ mm history dune
+Dune (Book)  changed December 31, 2026 (today) at 14:32
+Date: December 20, 2026 (11 days ago) -> December 31, 2026 (today)
+```
+
+Changes are logged for 7 days, in the same file as [your data](#your-data). To turn this off, set the environment variable `MEDIA_MEMORY_HISTORY=off`. The default is `on`. Changes already logged still go away after 7 days.
 
 ### Good to know
 

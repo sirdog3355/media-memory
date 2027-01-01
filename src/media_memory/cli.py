@@ -21,6 +21,7 @@ from rich.text import Text
 from typer.core import TyperGroup
 
 from media_memory import __version__, dates, metadata
+from media_memory import history as changelog
 from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType, Position, Status, advance, move_to
 from media_memory.store import Entry, EntryGroup, Note, Store, default_path, normalize
@@ -121,6 +122,14 @@ def print_note(note: Note) -> None:
     console().print(Text(note.text))
 
 
+def print_change(change: changelog.Change) -> None:
+    heading = f"{change.action} {dates.describe(change.changed_at)} at "
+    heading += dates.clock(change.changed_at)
+    console().print(Text.assemble((change.label, "bold"), "  ", (heading, "dim")))
+    for line in changelog.describe(change):
+        console().print(Text(line))
+
+
 def print_group(group: EntryGroup) -> None:
     console().print(Text.assemble((group.name, "bold"), " · ", count_titles(group)))
     if group.entries:
@@ -210,6 +219,7 @@ def main(
     # Report bad settings now, before a command changes anything.
     dates.precise()
     dates.finishing_sets_today()
+    changelog.enabled()
     ctx.obj = store = Store(default_path())
     ctx.call_on_close(store.close)
     if ctx.invoked_subcommand is None:
@@ -461,7 +471,7 @@ def rename(ctx: typer.Context, title: Title, new_title: Annotated[str, typer.Arg
 
 @app.command()
 def delete(ctx: typer.Context, title: Title, yes: Yes = False) -> None:
-    """Delete a title, its history and its notes."""
+    """Delete a title and its notes."""
     entry = ctx.obj.find(title)
     if not yes:
         typer.confirm(f"Delete {entry.title} ({entry.type.label}) and all its notes?", abort=True)
@@ -484,6 +494,29 @@ def undo(
         f"{after.title}: back to {after.where} ({after.status})"
         f" from {before.where} ({before.status})"
     )
+
+
+@app.command()
+def history(
+    ctx: typer.Context,
+    title: Annotated[
+        str | None, typer.Argument(help="Any part of a title or a group's name.")
+    ] = None,
+) -> None:
+    """Show what changed in the last 7 days, with the values before and after.
+
+    The newest change is at the bottom. Set MEDIA_MEMORY_HISTORY=off to stop logging changes.
+    """
+    changes = ctx.obj.history(title)
+    for number, change in enumerate(changes):
+        if number:
+            typer.echo()
+        print_change(change)
+    if not changes:
+        about = f" to '{title}'" if title else ""
+        typer.echo(f"No changes{about} in the last {changelog.DAYS} days.")
+    if not changelog.enabled():
+        typer.echo("New changes are not logged, because MEDIA_MEMORY_HISTORY is off.", err=True)
 
 
 class ExportFormat(StrEnum):
