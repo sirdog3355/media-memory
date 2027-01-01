@@ -7,19 +7,21 @@
 <p align="center">
   <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11+-blue?logo=python" alt="Python 3.11+"></a>
   <a href="https://typer.tiangolo.com/"><img src="https://img.shields.io/badge/typer-0.35+-blueviolet?logo=typer" alt="Typer 0.35+"></a>
-  <a href="https://www.aihonestybadge.com"><img src="https://www.aihonestybadge.com/badges/ai-assisted-small.svg" alt="AI Assisted"></a>
+  <a href="https://www.aihonestybadge.com"><img src="https://www.aihonestybadge.com/badges/ai-generated-small.svg" alt="AI Generated"></a>
 </p>
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
   <a href="CHANGELOG.md"><img src="https://img.shields.io/github/v/release/sirdog3355/media-memory?include_prereleases&label=version&color=blue" alt="Current version"></a>
   <a href="https://github.com/sirdog3355/media-memory/issues"><img src="https://img.shields.io/github/issues/sirdog3355/media-memory?color=blue" alt="Open issues"></a>
 </p>
-<p align="center">
-  <i>AI writes and tests the code. The maintainer comes up with the ideas, sets the requirements, and decides what goes in. The maintainer has limited-to-no familiarity with the source code itself.</i>
-</p>
 <br>
 
 ## About
+
+> [!WARNING]
+> Media Memory is predominantly AI-generated software. The maintainer chooses its features, sets its requirements and decides what to release. The maintainer is familiar with little or none of the source code and has not independently reviewed it all.
+>
+> Automated tests and AI-assisted code reviews help catch problems, but neither guarantees that the software is correct or secure. Use it with appropriate caution and keep your own backups.
 
 A command-line tool that answers one question: **where was I?** It keeps your place in TV shows, anime, movies, manga, comics and books, and remembers when you last touched each one.
 
