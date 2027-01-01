@@ -18,6 +18,7 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("COLUMNS", "200")
     monkeypatch.delenv("MEDIA_MEMORY_DATES", raising=False)
     monkeypatch.delenv("MEDIA_MEMORY_FINISH_DATE", raising=False)
+    monkeypatch.delenv("MEDIA_MEMORY_HISTORY", raising=False)
     return path
 
 
@@ -417,6 +418,105 @@ def test_newer_database_is_refused(mm, db):
     connection.execute("PRAGMA user_version = 99")
     connection.close()
     assert "newer version" in mm("list", code=1)
+
+
+# History
+
+
+def test_history_shows_before_and_after(mm):
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
+    mm("date", "dune", "2021-04-06")
+    mm("at", "dune", "-c", "4")
+    mm("date", "dune", "none")
+    mm("meta", "dune", "--creator", "Frank Herbert")
+    mm("rename", "dune", "Arrakis")
+    added, dated, moved, undated, credited, renamed = mm("history").split("\n\n")
+    assert added.startswith("Dune (Book)  added ") and "(today) at " in added
+    assert added.splitlines()[1:3] == ["Title: Dune", "Status: Active"]
+    [line] = dated.splitlines()[1:]
+    assert line.startswith("Date: March 05, 2020 (") and " -> April 06, 2021 (" in line
+    assert "Progress: Chapter 3 -> Chapter 4\nDate: April 06, 2021" in moved
+    assert undated.endswith("(today) -> none")
+    assert credited.endswith("\nCreator: none -> Frank Herbert")
+    assert renamed.endswith("\nTitle: Dune -> Arrakis\n")
+    # Both the old and the new title find all of it.
+    assert mm("history", "dune") == mm("history", "book:arrakis") == mm("history")
+    assert "No changes to 'movie:dune'" in mm("history", "movie:dune")
+
+
+def test_history_covers_what_was_deleted_and_undone(mm):
+    mm("add", "Dune", "-t", "book", "-c", "3")
+    mm("add", "Alien", "-t", "movie", "--time", "1:12")
+    mm("group", "create", "Sci-fi", "alien", "dune")
+    mm("group", "order", "sci-fi", "dune")
+    mm("note", "add", "dune", "Who is Irulan?")
+    mm("note", "edit", "1", "One\nTwo")
+    mm("done", "alien")
+    mm("undo", "alien")
+    mm("delete", "dune", "--yes")
+    shown = mm("history", "dune")
+    assert "Alien" not in shown
+    assert "Note #1 on Dune  added " in shown
+    assert "Text before: Who is Irulan?\nText after: One\nTwo\n" in shown
+    title, note = shown.split("\n\n")[-2:]
+    assert "Dune (Book)  deleted" in title and "Progress: Chapter 3" in title
+    assert "deleted" in note and "Text: One\nTwo\nProgress: Chapter 3\nWritten: " in note
+    shown = mm("history", "alien")
+    assert "Progress: Stopped at 1:12:00 -> Watched" in shown
+    assert "Progress: Watched -> Stopped at 1:12:00" in shown
+    shown = mm("history", "sci-fi")
+    assert "Titles: Alien (Movie), Dune (Book) -> 1. Dune (Book), 2. Alien (Movie)" in shown
+    assert "Titles: 1. Dune (Book), 2. Alien (Movie) -> 1. Alien (Movie)" in shown
+    mm("group", "delete", "sci-fi", "--yes")
+    assert mm("history").endswith("Name: Sci-fi\nTitles: 1. Alien (Movie)\n")
+
+
+def test_history_leaves_out_what_did_not_change(mm):
+    mm("add", "Dune", "-t", "book")
+    mm("add", "Alien", "-t", "movie")
+    mm("group", "create", "Sci-fi", "alien", "dune")
+    before = mm("history")
+    mm("status", "dune", "planned")
+    mm("date", "dune", "today")
+    assert mm("history") == before
+    # Renaming a title moves it in a group without an order, but does not change the group.
+    mm("rename", "alien", "Zardoz")
+    assert mm("history").count("Group Sci-fi") == 1
+
+
+def test_history_is_kept_for_seven_days(mm, db, monkeypatch):
+    def on(day):
+        monkeypatch.setattr(dates, "now", lambda: f"2020-03-{day}T12:00:00+00:00")
+
+    on("01")
+    mm("add", "Dune", "-t", "book")
+    on("05")
+    mm("add", "Alien", "-t", "movie")
+    on("08")
+    assert "Dune" in mm("history")
+    on("09")
+    assert "Dune" not in mm("history") and "Alien" in mm("history")
+    monkeypatch.setenv("MEDIA_MEMORY_HISTORY", "off")
+    mm("next", "dune")
+    assert read(db, "SELECT name FROM changes") == [("Alien",)]
+
+
+def test_history_can_be_turned_off(mm, monkeypatch):
+    mm("add", "Dune", "-t", "book")
+    monkeypatch.setenv("MEDIA_MEMORY_HISTORY", "off")
+    mm("next", "dune")
+    shown = mm("history")
+    assert "added" in shown and "changed" not in shown and "HISTORY is off" in shown
+    monkeypatch.setenv("MEDIA_MEMORY_HISTORY", "no")
+    assert "Use on or off" in mm("next", "dune", code=1)
+    monkeypatch.delenv("MEDIA_MEMORY_HISTORY")
+    assert "Chapter 1" in mm("show", "dune")
+
+
+def test_history_of_an_old_database(mm, old_db):
+    assert "No changes in the last 7 days." in mm("history")
+    mm("date", "mad max", "2021-04-06")
+    assert "Date: March 05, 2020 (" in mm("history")
 
 
 # Groups

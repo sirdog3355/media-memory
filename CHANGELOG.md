@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Features
 - Remove the date of a title with `mm date dune none`. `mm done --on` and `mm add --date` also accept `none`. ( PR [#36](https://github.com/sirdog3355/media-memory/pull/36) )
+- See what changed in the last 7 days, with the values before and after, with `mm history`. It covers titles, notes and groups, including deleted ones. Set `MEDIA_MEMORY_HISTORY=off` to turn it off. ( PR [#38](https://github.com/sirdog3355/media-memory/pull/38) )
 
 ### Changes
 - The date of a title only changes when you add it or your progress changes. `mm status` and `mm done` now keep it, so use `mm done --on today` to change it as you finish. Set `MEDIA_MEMORY_FINISH_DATE=today` to always use today's date for titles you mark `done` or `dropped`. ( PR [#37](https://github.com/sirdog3355/media-memory/pull/37) )

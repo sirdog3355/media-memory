@@ -105,3 +105,8 @@ def describe(timestamp: str | None, today: date | None = None, short: bool = Fal
     if short:
         month = month[:3]
     return f"{month} {then.day:02d}, {then.year} ({ago(then, today, precise())})"
+
+
+def clock(timestamp: str) -> str:
+    """The local time of day of a stored timestamp, e.g. ``14:32``."""
+    return f"{datetime.fromisoformat(timestamp).astimezone():%H:%M}"
