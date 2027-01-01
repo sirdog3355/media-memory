@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0, minor versions may include breaking changes.
 
+## [Unreleased]
+
+### Changes
+- Source installs and Linux packages now take their release version from the Git tag.
+- Extend the MIT license copyright notice to cover 2026 and 2027.
+
 ## [0.4.0] - 2027-01-01
 
 ### Features
@@ -60,6 +66,7 @@ First version.
 - The packages are not signed.
 - The packages do not update themselves. To update, download and install the newer package.
 
+[Unreleased]: https://github.com/sirdog3355/media-memory/compare/v0.4.0...dev
 [0.4.0]: https://github.com/sirdog3355/media-memory/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/sirdog3355/media-memory/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/sirdog3355/media-memory/compare/v0.1.0...v0.2.0
