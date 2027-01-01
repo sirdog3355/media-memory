@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Features
+
+### Changes
+
+### Bugs
+
+### Miscellaneous
+
+## [0.4.0] - 2027-01-01
+
+### Features
 - Remove the date of a title with `mm date dune none`. `mm done --on` and `mm add --date` also accept `none`. ( PR [#36](https://github.com/sirdog3355/media-memory/pull/36) )
 - See what changed in the last 7 days, with the values before and after, with `mm history`. It covers titles, notes and groups, including deleted ones. Use `mm config history off` to turn it off. ( PR [#38](https://github.com/sirdog3355/media-memory/pull/38) )
 - Show and change your settings with `mm config`. They are saved in the database. ( PR [#40](https://github.com/sirdog3355/media-memory/pull/40) )
@@ -14,8 +24,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changes
 - The date of a title only changes when you add it or your progress changes. `mm status` and `mm done` now keep it, so use `mm done --on today` to change it as you finish. Use `mm config finish-date today` to always use today's date for titles you mark `done` or `dropped`. ( PR [#37](https://github.com/sirdog3355/media-memory/pull/37) )
 - `MEDIA_MEMORY_DATES` no longer does anything. Use `mm config dates precise` instead. ( PR [#40](https://github.com/sirdog3355/media-memory/pull/40) )
-
-### Bugs
 
 ### Miscellaneous
 - Releases before 1.0.0 are now marked as pre-releases on GitHub. ( PR [#42](https://github.com/sirdog3355/media-memory/pull/42) )
@@ -65,7 +73,8 @@ First version.
 - The packages are not signed.
 - The packages do not update themselves. To update, download and install the newer package.
 
-[Unreleased]: https://github.com/sirdog3355/media-memory/compare/v0.3.0...dev
+[Unreleased]: https://github.com/sirdog3355/media-memory/compare/v0.4.0...dev
+[0.4.0]: https://github.com/sirdog3355/media-memory/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/sirdog3355/media-memory/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/sirdog3355/media-memory/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/sirdog3355/media-memory/releases/tag/v0.1.0
