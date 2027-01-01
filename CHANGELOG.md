@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Bugs
 
 ### Miscellaneous
+- Releases before 1.0.0 are now marked as pre-releases on GitHub. ( PR [#42](https://github.com/sirdog3355/media-memory/pull/42) )
 
 ## [0.3.0] - 2026-12-31
 
