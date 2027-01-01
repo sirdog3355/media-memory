@@ -38,7 +38,7 @@ def test_first_run_suggests_adding(mm):
     assert "Nothing to list" in mm("list")
 
 
-def test_precise_dates_apply_everywhere(mm, monkeypatch):
+def test_precise_dates_apply_to_titles_and_notes(mm, monkeypatch):
     day = dates.datetime.now().astimezone().date() - dates.timedelta(days=500)
     with monkeypatch.context() as patch:
         patch.setattr(dates, "now", lambda: f"{day}T12:00:00+00:00")
@@ -82,8 +82,8 @@ def test_old_setting_variables_only_give_a_hint(mm, monkeypatch):
     assert "Use 'mm config history' instead" in shown
     assert "FINISH_DATE" not in shown
     assert shown.endswith("dates: short\n")
-    mm("add", "Dune", "-t", "book", "--date", "2020-03-05")
-    assert "years ago)" in mm("show", "dune")
+    mm("add", "Dune", "-t", "book", "--date", "500 days ago")
+    assert "(1 year ago)" in mm("show", "dune")
 
 
 def test_next_updates_last_interaction(mm, monkeypatch):
@@ -226,7 +226,7 @@ def test_movie(mm):
     assert "Not started" in mm("show", "blade")
 
 
-def test_show_leaves_out_position_only_when_done_without_one(mm):
+def test_show_leaves_out_position_of_done_movies_and_titles_without_one(mm):
     mm("add", "Dune", "-t", "book")
     assert "Not started" in mm("show", "dune")
     mm("done", "dune")
@@ -385,8 +385,12 @@ def test_packaged_app_hides_its_libraries_from_the_editor(monkeypatch, original)
     monkeypatch.delenv("LD_LIBRARY_PATH_ORIG", raising=False)
     if original:
         monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", original)
-    libraries = {k: v for k, v in editor_environment().items() if k.startswith("LD_LIBRARY_PATH")}
-    assert libraries == ({"LD_LIBRARY_PATH": original} if original else {})
+    env = editor_environment()
+    assert "LD_LIBRARY_PATH_ORIG" not in env
+    if original:
+        assert env["LD_LIBRARY_PATH"] == original
+    else:
+        assert "LD_LIBRARY_PATH" not in env
 
 
 def test_rename_and_delete(mm, db):
@@ -394,7 +398,8 @@ def test_rename_and_delete(mm, db):
     mm("add", "Sevrance", "-t", "tv")
     mm("note", "add", "sev", "secret")
     mm("rename", "sev", "Severance")
-    mm("delete", "severance", input="n\n", code=1)
+    assert "Delete Severance" in mm("delete", "severance", input="n\n", code=1)
+    assert "secret" in mm("show", "severance")
     listed = mm("list")
     assert "Severance" in listed and "Dune" in listed
     mm("delete", "severance", "--yes")
@@ -763,7 +768,8 @@ def test_upgrade_that_orphans_rows_is_refused(mm, old_db, monkeypatch):
 def test_upgrade_runs_only_the_missing_steps(mm, old_db, monkeypatch):
     mm("list")
     add_upgrades(monkeypatch, ADD_COLUMN)
-    assert "Severance" in mm("list")
+    mm("list")
+    assert read(old_db, "SELECT extra FROM media WHERE title = 'Severance'") == [(None,)]
 
 
 def test_upgrade_keeps_an_earlier_backup(mm, old_db):
