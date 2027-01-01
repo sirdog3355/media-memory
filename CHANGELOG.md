@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changes
 - Source installs and Linux packages now take their release version from the Git tag.
+- Extend the MIT license copyright notice to cover 2026 and 2027.
 
 ## [0.4.0] - 2027-01-01
 
