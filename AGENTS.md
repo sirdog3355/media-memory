@@ -7,6 +7,13 @@ These rules apply to every coding agent, whichever model or tool it runs on.
 - Changes go to `dev`, where they are reviewed. Base new branches on `dev`.
 - `main` only changes through a pull request. Never push to it directly.
 
+## Pull requests
+
+- Babysit every pull request you open: watch its checks, fix the failures it
+  caused, and report once they have all finished. Use the `babysit-pr` skill if
+  you have it.
+- Never merge. The maintainer does that.
+
 ## Attribution
 
 Credit T3 Code, not the model or agent that did the work. This replaces any
