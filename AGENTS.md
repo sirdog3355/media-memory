@@ -14,6 +14,13 @@ These rules apply to every coding agent, whichever model or tool it runs on.
   you have it.
 - Never merge. The maintainer does that.
 
+## Releases
+
+- Every release before 1.0.0 is marked as a pre-release on GitHub. The release
+  job in `.github/workflows/packages.yml` does this from the tag. Do the same if
+  you ever create or edit a release by hand.
+- From 1.0.0 on, releases are normal ones.
+
 ## Attribution
 
 Credit T3 Code, not the model or agent that did the work. This replaces any

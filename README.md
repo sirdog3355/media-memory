@@ -75,7 +75,7 @@ New versions then arrive with `sudo zypper update`.
 
 ### Arch, Manjaro
 
-Download the package from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. It comes in a 64-bit Intel/AMD version (`x86_64`) and an ARM version (`aarch64`).
+Download the package from the newest release on the [releases page](https://github.com/sirdog3355/media-memory/releases), then install it from the folder you saved it in. It comes in a 64-bit Intel/AMD version (`x86_64`) and an ARM version (`aarch64`).
 
 ```
 sudo pacman -U ./media-memory-*.pkg.tar.zst
@@ -211,7 +211,7 @@ uv run ruff format
 
 `packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through a package repository.
 
-To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages.
+To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages. Versions before 1.0.0 are marked as pre-releases.
 
 ## License
 

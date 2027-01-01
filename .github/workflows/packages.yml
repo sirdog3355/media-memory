@@ -101,7 +101,7 @@ jobs:
           mkdir -p site/rpm site/deb/pool
           # Keep the two releases before this one, for machines with an older package list.
           # GitHub Pages sites are limited to 1 GB.
-          for tag in $(gh release list --exclude-drafts --exclude-pre-releases --limit 2 --json tagName --jq '.[].tagName'); do
+          for tag in $(gh release list --exclude-drafts --limit 2 --json tagName --jq '.[].tagName'); do
               gh release download "$tag" --pattern '*.rpm' --dir site/rpm
               gh release download "$tag" --pattern '*.deb' --dir site/deb/pool
           done
@@ -120,7 +120,12 @@ jobs:
           packaging/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
           cd dist
           sha256sum * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file ../notes.md
+          # Everything before 1.0.0 is a pre-release.
+          case "$GITHUB_REF_NAME" in
+              v0.*) prerelease=true ;;
+              *) prerelease=false ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease="$prerelease" --title "$GITHUB_REF_NAME" --notes-file ../notes.md
 
   repository:
     needs: release
