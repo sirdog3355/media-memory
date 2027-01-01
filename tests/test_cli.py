@@ -53,18 +53,46 @@ def test_precise_dates_apply_everywhere(mm, monkeypatch):
     commands = [("show", "severance"), ("note", "list", "severance"), ("list",), ("search", "sev")]
     for command in [*commands, ()]:
         assert "(1 year ago)" in mm(*command)
-    monkeypatch.setenv("MEDIA_MEMORY_DATES", "precise")
+    mm("config", "dates", "precise")
     for command in [*commands, ()]:
         assert "(1 year, 4 months, " in mm(*command)
     assert mm("show", "severance").count("(1 year, 4 months, ") == 2
 
 
-def test_unknown_date_setting_changes_nothing(mm, monkeypatch):
-    mm("add", "Dune", "-t", "book")
-    monkeypatch.setenv("MEDIA_MEMORY_DATES", "exact")
-    assert "Use short or precise" in mm("date", "dune", "2020-01-01", code=1)
-    monkeypatch.delenv("MEDIA_MEMORY_DATES")
-    assert "(today)" in mm("show", "dune")
+def test_settings_can_be_changed_and_reset(mm, db):
+    shown = mm("config")
+    assert "short (default), precise" in shown
+    assert "finish-date" in shown and "history" in shown
+    assert mm("config", "dates") == "dates: short\n"
+    assert mm("config", "dates", "precise") == "dates: precise\n"
+    assert mm("config", "dates") == "dates: precise\n"
+    assert read(db, "SELECT name, value FROM settings") == [("dates", "precise")]
+    assert mm("config", "dates", "--reset") == "dates: short\n"
+    assert read(db, "SELECT name, value FROM settings") == []
+
+
+def test_wrong_settings_change_nothing(mm, db):
+    mm("config", "dates", "precise")
+    assert "Use short or precise" in mm("config", "dates", "exact", code=1)
+    assert "The settings are dates, finish-date, history" in mm("config", "date", code=1)
+    assert "give only its name" in mm("config", "--reset", code=1)
+    assert "give only its name" in mm("config", "dates", "short", "--reset", code=1)
+    assert read(db, "SELECT name, value FROM settings") == [("dates", "precise")]
+
+
+def test_old_setting_variables_only_give_a_hint(mm, monkeypatch):
+    monkeypatch.setenv("MEDIA_MEMORY_DATES", "precise")
+    monkeypatch.setenv("MEDIA_MEMORY_HISTORY", "no")
+    shown = mm("config", "dates")
+    assert "Use 'mm config dates precise' instead" in shown
+    assert "Use 'mm config history' instead" in shown
+    assert "FINISH_DATE" not in shown
+    assert shown.endswith("dates: short\n")
+
+
+def test_settings_in_an_old_database(mm, old_db):
+    mm("config", "dates", "precise")
+    assert mm("config", "dates") == "dates: precise\n"
 
 
 def test_next_updates_last_interaction(mm, monkeypatch):
@@ -271,8 +299,8 @@ def test_only_progress_changes_the_date(mm):
     assert "(today)" in mm("show", "dune")
 
 
-def test_finishing_can_set_today(mm, monkeypatch):
-    monkeypatch.setenv("MEDIA_MEMORY_FINISH_DATE", "today")
+def test_finishing_can_set_today(mm):
+    mm("config", "finish-date", "today")
     mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
     for args in (("done", "dune"), ("status", "dune", "done"), ("status", "dune", "dropped")):
         mm("status", "dune", "paused")
@@ -285,14 +313,6 @@ def test_finishing_can_set_today(mm, monkeypatch):
         assert "March 05, 2020" in mm("show", "dune")
     mm("done", "dune", "--on", "2021-03-05")
     assert "March 05, 2021" in mm("show", "dune")
-
-
-def test_unknown_finish_date_setting_changes_nothing(mm, monkeypatch):
-    mm("add", "Dune", "-t", "book")
-    monkeypatch.setenv("MEDIA_MEMORY_FINISH_DATE", "now")
-    assert "Use keep or today" in mm("done", "dune", code=1)
-    monkeypatch.delenv("MEDIA_MEMORY_FINISH_DATE")
-    assert "Planned" in mm("show", "dune")
 
 
 def test_no_date(mm):
@@ -496,21 +516,21 @@ def test_history_is_kept_for_seven_days(mm, db, monkeypatch):
     assert "Dune" in mm("history")
     on("09")
     assert "Dune" not in mm("history") and "Alien" in mm("history")
-    monkeypatch.setenv("MEDIA_MEMORY_HISTORY", "off")
+    mm("config", "history", "off")
     mm("next", "dune")
     assert read(db, "SELECT name FROM changes") == [("Alien",)]
 
 
-def test_history_can_be_turned_off(mm, monkeypatch):
+def test_history_can_be_turned_off(mm):
     mm("add", "Dune", "-t", "book")
-    monkeypatch.setenv("MEDIA_MEMORY_HISTORY", "off")
+    mm("config", "history", "off")
     mm("next", "dune")
     shown = mm("history")
-    assert "added" in shown and "changed" not in shown and "HISTORY is off" in shown
-    monkeypatch.setenv("MEDIA_MEMORY_HISTORY", "no")
-    assert "Use on or off" in mm("next", "dune", code=1)
-    monkeypatch.delenv("MEDIA_MEMORY_HISTORY")
-    assert "Chapter 1" in mm("show", "dune")
+    assert "added" in shown and "changed" not in shown and "not logged" in shown
+    mm("config", "history", "on")
+    mm("next", "dune")
+    shown = mm("history")
+    assert "changed" in shown and "not logged" not in shown
 
 
 def test_history_of_an_old_database(mm, old_db):

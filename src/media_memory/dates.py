@@ -1,6 +1,5 @@
 """Timestamps are stored in UTC and shown as local calendar dates."""
 
-import os
 import re
 from calendar import monthrange
 from datetime import UTC, date, datetime, time, timedelta
@@ -10,6 +9,10 @@ from media_memory.errors import MediaMemoryError
 MONTHS = (
     "January February March April May June July August September October November December"
 ).split()
+
+# Whether to show exact years, months and days in relative dates. The command line sets this
+# from the user's settings.
+precise = False
 
 
 def now() -> str:
@@ -47,22 +50,6 @@ def parse(text: str | None) -> str | None:
         raise MediaMemoryError(
             f"'{text}' is not a date. Use 2026-12-29, yesterday, '2 days ago' or none."
         ) from error
-
-
-def precise() -> bool:
-    """Whether the user asked for exact years, months and days in relative dates."""
-    style = os.environ.get("MEDIA_MEMORY_DATES") or "short"
-    if style not in ("short", "precise"):
-        raise MediaMemoryError(f"MEDIA_MEMORY_DATES is '{style}'. Use short or precise.")
-    return style == "precise"
-
-
-def finishing_sets_today() -> bool:
-    """Whether the user wants titles they finish or drop to get today's date."""
-    choice = os.environ.get("MEDIA_MEMORY_FINISH_DATE") or "keep"
-    if choice not in ("keep", "today"):
-        raise MediaMemoryError(f"MEDIA_MEMORY_FINISH_DATE is '{choice}'. Use keep or today.")
-    return choice == "today"
 
 
 def ago(then: date, today: date, exact: bool = False) -> str:
@@ -104,7 +91,7 @@ def describe(timestamp: str | None, today: date | None = None, short: bool = Fal
     month = MONTHS[then.month - 1]
     if short:
         month = month[:3]
-    return f"{month} {then.day:02d}, {then.year} ({ago(then, today, precise())})"
+    return f"{month} {then.day:02d}, {then.year} ({ago(then, today, precise)})"
 
 
 def clock(timestamp: str) -> str:
