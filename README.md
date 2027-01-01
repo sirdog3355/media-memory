@@ -11,7 +11,7 @@
 </p>
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsirdog3355%2Fmedia-memory%2Fmain%2Fpyproject.toml&query=project.version&prefix=v&label=version&color=blue" alt="Current version"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/github/v/release/sirdog3355/media-memory?include_prereleases&label=version&color=blue" alt="Current version"></a>
   <a href="https://github.com/sirdog3355/media-memory/issues"><img src="https://img.shields.io/github/issues/sirdog3355/media-memory?color=blue" alt="Open issues"></a>
 </p>
 <p align="center">
@@ -211,7 +211,7 @@ uv run ruff format
 
 `packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through a package repository.
 
-`dev` always has the version and changelog section of the next release, and CI checks this. To release, merge `dev` into `main` and push a matching tag there, such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that changelog section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages. Versions before 1.0.0 are marked as pre-releases.
+To release, merge `dev` into `main` and push a tag such as `v0.5.0` on the merged commit. GitHub Actions takes the version from the tag, builds, tests and publishes the packages, and uses the `[Unreleased]` section of the changelog as the release notes. GitHub Actions also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages. Versions before 1.0.0 are marked as pre-releases. Local development uses `0.0.0.dev0`.
 
 ## License
 

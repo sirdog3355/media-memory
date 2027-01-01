@@ -19,8 +19,8 @@ esac
 docker run --rm -v "$PWD/dist:/dist:ro" "$1" sh -euc "
     export DEBIAN_FRONTEND=noninteractive
     ($install) >/tmp/log 2>&1 || { cat /tmp/log; exit 1; }
-    mm --version
-    media-memory --version
+    mm --version | grep -Fx 'mm $(uv version --short)'
+    media-memory --version | grep -Fx 'mm $(uv version --short)'
     mm add Pokémon --type anime --episode 4
     mm next pokemon | grep 'Episode 5'
     printf '#!/bin/sh\necho \"libs=\$LD_LIBRARY_PATH.\" > \"\$1\"\n' > /tmp/editor
