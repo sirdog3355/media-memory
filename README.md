@@ -75,7 +75,7 @@ New versions then arrive with `sudo zypper update`.
 
 ### Arch, Manjaro
 
-Download the package from the [latest release](https://github.com/sirdog3355/media-memory/releases/latest), then install it from the folder you saved it in. It comes in a 64-bit Intel/AMD version (`x86_64`) and an ARM version (`aarch64`).
+Download the package from the newest release on the [releases page](https://github.com/sirdog3355/media-memory/releases), then install it from the folder you saved it in. It comes in a 64-bit Intel/AMD version (`x86_64`) and an ARM version (`aarch64`).
 
 ```
 sudo pacman -U ./media-memory-*.pkg.tar.zst
@@ -103,16 +103,19 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm next severance --season` | Start the next season (`--volume` for manga and comics) |
 | `mm at dune --chapter 14 --page 212` | Set exactly where you are |
 | `mm at "blade runner" --time 1:12:30` | Save your place in a movie |
-| `mm done dune` | Mark as finished. Add `--on yesterday` if it was another day |
+| `mm done dune` | Mark as finished. Add `--on today` or another day to change the date too |
 | `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
+| `mm date dune none` | Remove the date, such as when you no longer know it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
 | `mm meta dune --creator "Frank Herbert" --released 1965` | Record [facts about a title](#metadata) |
 | `mm show dune` | Show one title with its metadata, groups and notes |
 | `mm list` | List everything by title. Filter with `--type` and `--status`, or change the order with `--sort`: `title`, `recent`, `added`, `type`, `status` |
 | `mm search dune` | Search titles, foreign titles, creators and notes |
 | `mm undo` | Take back the last progress, status or date change |
+| `mm history` | Show [what changed](#history) in the last 7 days. Add a title, such as `mm history dune`, to see only its changes |
 | `mm rename dune "Dune Messiah"` | Change a title |
 | `mm delete dune` | Delete a title and its notes |
+| `mm config` | Show or change your [settings](#settings) |
 | `mm export --format csv` | Export as JSON (the default) or CSV |
 
 You only need to type part of a title. If a book and a movie share a name, use `book:dune` or `movie:dune`.
@@ -156,11 +159,34 @@ All of it is optional. Use these options with `mm add` or `mm meta`:
 
 `mm meta dune` shows what is set. To clear something, give it empty text, such as `--creator ""`.
 
+### History
+
+If you change something by accident, `mm history` shows what it was before. It covers titles, notes and groups, including deleted ones, with the newest change at the bottom:
+
+```
+$ mm history dune
+Dune (Book)  changed December 31, 2026 (today) at 14:32
+Date: December 20, 2026 (11 days ago) -> December 31, 2026 (today)
+```
+
+Changes are logged for 7 days, in the same file as [your data](#your-data). To turn this off, run `mm config history off`. Changes already logged still go away after 7 days.
+
+### Settings
+
+`mm config` lists your settings. They are saved in the same file as [your data](#your-data).
+
+| Setting | Choices | What it does |
+|---|---|---|
+| `dates` | `short` (default), `precise` | Show relative dates rounded down, such as `1 year ago`, or in full, such as `1 year, 2 months, 5 days ago` |
+| `finish-date` | `keep` (default), `today` | Keep a title's date when you mark it `done` or `dropped`, or change it to today. `mm done --on` works with either |
+| `history` | `on` (default), `off` | Log changes for [`mm history`](#history) |
+
+To change one, give its name and the new value, such as `mm config dates precise`. To go back to the default, use `mm config dates --reset`.
+
 ### Good to know
 
-- Dates can be `2026-12-29`, `today`, `yesterday` or `"2 days ago"`.
-- "Last interaction" changes when your progress or status does, or when you set it with `mm date` or `mm add --date`. Notes keep their own dates.
-- Relative dates are rounded down, such as `1 year ago`. Set the environment variable `MEDIA_MEMORY_DATES=precise` to see `1 year, 2 months, 5 days ago` instead.
+- Dates can be `2026-12-29`, `today`, `yesterday`, `"2 days ago"`, or `none` for no date. The next change to your progress sets a date again.
+- "Last interaction" changes when your progress does, or when you set it with `mm date`, `mm done --on` or `mm add --date`. Changing only the status keeps the date. Notes keep their own dates.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 
 ## Your data
@@ -185,7 +211,7 @@ uv run ruff format
 
 `packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through a package repository.
 
-To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages.
+`dev` always has the version and changelog section of the next release, and CI checks this. To release, merge `dev` into `main` and push a matching tag there, such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that changelog section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages. Versions before 1.0.0 are marked as pre-releases.
 
 ## License
 

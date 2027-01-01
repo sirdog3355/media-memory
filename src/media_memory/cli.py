@@ -20,7 +20,8 @@ from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
 
-from media_memory import __version__, dates, metadata
+from media_memory import __version__, dates, metadata, settings
+from media_memory import history as changelog
 from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType, Position, Status, advance, move_to
 from media_memory.store import Entry, EntryGroup, Note, Store, default_path, normalize
@@ -71,7 +72,7 @@ ForeignTitle = Annotated[
     str | None, typer.Option("--foreign-title", help="Its title in another language.")
 ]
 Isbn = Annotated[str | None, typer.Option("--isbn", help="Books, manga and comics.")]
-Day = "Such as 2026-12-29, yesterday or '2 days ago'."
+Day = "Such as 2026-12-29, yesterday, '2 days ago', or none for no date."
 Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask first.")]
 
 
@@ -82,15 +83,19 @@ def console() -> Console:
     return Console(highlight=False)
 
 
-def print_table(entries: list[Entry], numbered: bool = False) -> None:
+def new_table() -> Table:
     # A line under the headings. Rich uses plain dashes where the terminal is not UTF-8.
-    table = Table(
+    return Table(
         box=box.SIMPLE_HEAD,
         show_edge=False,
         padding=(0, 1, 0, 0),
         pad_edge=False,
         header_style="bold",
     )
+
+
+def print_table(entries: list[Entry], numbered: bool = False) -> None:
+    table = new_table()
     if numbered:
         table.add_column("#", no_wrap=True, justify="right")
     for heading in ("Type", "Title", "Where", "Status", "Last interaction"):
@@ -121,6 +126,14 @@ def print_note(note: Note) -> None:
     console().print(Text(note.text))
 
 
+def print_change(change: changelog.Change) -> None:
+    heading = f"{change.action} {dates.describe(change.changed_at)} at "
+    heading += dates.clock(change.changed_at)
+    console().print(Text.assemble((change.label, "bold"), "  ", (heading, "dim")))
+    for line in changelog.describe(change):
+        console().print(Text(line))
+
+
 def print_group(group: EntryGroup) -> None:
     console().print(Text.assemble((group.name, "bold"), " · ", count_titles(group)))
     if group.entries:
@@ -147,7 +160,8 @@ def print_entry(entry: Entry, notes: list[Note], groups: list[EntryGroup]) -> No
     has_position = bool(entry.position) and entry.type is not MediaType.MOVIE
     if entry.status is not Status.DONE or has_position:
         out.print(Text(entry.where))
-    out.print(Text(f"Last interaction on {dates.describe(entry.last_interaction)}"))
+    when = entry.last_interaction
+    out.print(Text(f"Last interaction on {dates.describe(when)}" if when else "No date"))
     for line in metadata.describe(entry.metadata):
         out.print(Text(line))
     for group in groups:
@@ -206,9 +220,11 @@ def main(
         typer.Option("--version", callback=show_version, is_eager=True, help="Show the version."),
     ] = False,
 ) -> None:
-    dates.precise()  # Report a bad setting now, before a command changes anything.
+    for warning in settings.old_variable_warnings():
+        typer.echo(warning, err=True)
     ctx.obj = store = Store(default_path())
     ctx.call_on_close(store.close)
+    dates.precise = store.setting(settings.DATES) == "precise"
     if ctx.invoked_subcommand is None:
         entries = store.entries()
         active = [entry for entry in entries if entry.status is Status.ACTIVE]
@@ -247,13 +263,12 @@ def add(
     """Add a title, and where you are in it if you have started."""
     position = move_to(media_type, {}, fields(season, episode, volume, chapter, issue, page, time))
     status = status or (Status.ACTIVE if position else Status.PLANNED)
-    when = None if day is None else dates.parse(day)
     details = metadata.change(
         media_type, {}, metadata_fields(creator, released, foreign_title, isbn)
     )
-    entry = ctx.obj.add(title, media_type, status, position, when, details)
+    entry = ctx.obj.add(title, media_type, status, position, dates.parse(day), details)
     parts = [entry.where]
-    if when:
+    if day is not None:
         parts.append(dates.describe(entry.last_interaction))
     console().print(Text.assemble((entry.title, "bold"), " · ", " · ".join(parts)))
 
@@ -272,7 +287,7 @@ def next_(
     entry = ctx.obj.find(title)
     group = "season" if season else "volume" if volume else None
     position = advance(entry.type, entry.position, count, group)
-    print_line(ctx.obj.update(entry, Status.ACTIVE, position))
+    print_line(ctx.obj.update(entry, Status.ACTIVE, position, dates.now()))
 
 
 @app.command()
@@ -293,7 +308,8 @@ def at(
     if not any(value is not None for value in changes.values()):
         raise MediaMemoryError("Say where you are, for example: mm at severance -s 2 -e 5")
     position = move_to(entry.type, entry.position, changes)
-    print_line(ctx.obj.update(entry, Status.ACTIVE, position))
+    when = entry.last_interaction if position == entry.position else dates.now()
+    print_line(ctx.obj.update(entry, Status.ACTIVE, position, when))
 
 
 def fields(season, episode, volume, chapter, issue, page, time) -> dict[str, str | None]:
@@ -353,18 +369,29 @@ def done(
     title: Title,
     on: Annotated[str | None, typer.Option("--on", help=f"The day you finished. {Day}")] = None,
 ) -> None:
-    """Mark a title as finished, today or on another day."""
-    set_status(ctx.obj, title, Status.DONE, None if on is None else dates.parse(on))
+    """Mark a title as finished.
+
+    Its date stays the same unless you use --on or run 'mm config finish-date today'.
+    """
+    set_status(ctx.obj, title, Status.DONE, on)
 
 
-def set_status(store: Store, title: str, new_status: Status, when: str | None = None) -> None:
+def set_status(store: Store, title: str, new_status: Status, day: str | None = None) -> None:
     entry = store.find(title)
     # A finished movie should not come back later as "Stopped at 1:12:30".
     finished_movie = entry.type is MediaType.MOVIE and new_status is Status.DONE
     position: Position = {} if finished_movie else entry.position
+    # Setting the status it already has is not finishing it again.
+    finished = new_status in (Status.DONE, Status.DROPPED) and new_status is not entry.status
+    if day is not None:
+        when = dates.parse(day)
+    elif finished and store.setting(settings.FINISH_DATE) == "today":
+        when = dates.now()
+    else:
+        when = entry.last_interaction
     entry = store.update(entry, new_status, position, when)
     parts = [entry.status.capitalize()]
-    if when:
+    if day is not None:
         parts.append(dates.describe(entry.last_interaction))
     console().print(Text.assemble((entry.title, "bold"), " · ", " · ".join(parts)))
 
@@ -447,7 +474,7 @@ def rename(ctx: typer.Context, title: Title, new_title: Annotated[str, typer.Arg
 
 @app.command()
 def delete(ctx: typer.Context, title: Title, yes: Yes = False) -> None:
-    """Delete a title, its history and its notes."""
+    """Delete a title and its notes."""
     entry = ctx.obj.find(title)
     if not yes:
         typer.confirm(f"Delete {entry.title} ({entry.type.label}) and all its notes?", abort=True)
@@ -463,12 +490,77 @@ def undo(
     """Take back the last progress, status or date change."""
     before, after = ctx.obj.undo(ctx.obj.find(title) if title else None)
     if (before.where, before.status) == (after.where, after.status):
-        typer.echo(f"{after.title}: back to {dates.describe(after.last_interaction)}")
+        when = after.last_interaction
+        typer.echo(f"{after.title}: back to {dates.describe(when) if when else 'no date'}")
         return
     typer.echo(
         f"{after.title}: back to {after.where} ({after.status})"
         f" from {before.where} ({before.status})"
     )
+
+
+@app.command()
+def history(
+    ctx: typer.Context,
+    title: Annotated[
+        str | None, typer.Argument(help="Any part of a title or a group's name.")
+    ] = None,
+) -> None:
+    """Show what changed in the last 7 days, with the values before and after.
+
+    The newest change is at the bottom. Use 'mm config history off' to stop logging.
+    """
+    changes = ctx.obj.history(title)
+    for number, change in enumerate(changes):
+        if number:
+            typer.echo()
+        print_change(change)
+    if not changes:
+        about = f" to '{title}'" if title else ""
+        typer.echo(f"No changes{about} in the last {changelog.DAYS} days.")
+    if ctx.obj.setting(settings.HISTORY) == "off":
+        typer.echo("New changes are not logged. Use 'mm config history on' to log them.", err=True)
+
+
+@app.command()
+def config(
+    ctx: typer.Context,
+    name: Annotated[str | None, typer.Argument(metavar="SETTING", help="Such as dates.")] = None,
+    value: Annotated[
+        str | None, typer.Argument(metavar="VALUE", help="What to change it to.")
+    ] = None,
+    reset: Annotated[bool, typer.Option("--reset", help="Go back to the default.")] = False,
+) -> None:
+    """Show or change your settings.
+
+    They are saved with your titles. Without a setting, this lists them all.
+    """
+    if reset and (name is None or value is not None):
+        raise MediaMemoryError("To reset a setting, give only its name: mm config dates --reset")
+    if name is None:
+        print_settings(ctx.obj)
+        return
+    setting = settings.find(name)
+    if reset:
+        ctx.obj.reset_setting(setting)
+    elif value is not None:
+        ctx.obj.change_setting(setting, value)
+    typer.echo(f"{setting.name}: {ctx.obj.setting(setting)}")
+
+
+def print_settings(store: Store) -> None:
+    table = new_table()
+    for heading in ("Setting", "Value", "Choices", "What it does"):
+        table.add_column(heading, no_wrap=heading != "What it does")
+    for setting in settings.SETTINGS:
+        default, *others = setting.choices
+        table.add_row(
+            Text(setting.name, style="bold"),
+            store.setting(setting),
+            ", ".join([f"{default} (default)", *others]),
+            setting.about,
+        )
+    console().print(table)
 
 
 class ExportFormat(StrEnum):

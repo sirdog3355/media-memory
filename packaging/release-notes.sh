@@ -7,8 +7,13 @@ cd "$(dirname "$0")/.."
 heading="## [$1] - "
 released=$(awk -v h="$heading" 'index($0, h) == 1 { print substr($0, length(h) + 1); exit }' CHANGELOG.md)
 if [ -z "$released" ]; then
-    echo "CHANGELOG.md has no heading like: ${heading}2026-12-31" >&2
+    echo "CHANGELOG.md has no heading like: ${heading}Unreleased" >&2
     exit 1
+fi
+
+# The version in development has no date yet. It is released when this runs for its tag.
+if [ "$released" = Unreleased ]; then
+    released=today
 fi
 
 LC_ALL=C date -d "$released" '+%B %-d, %Y'

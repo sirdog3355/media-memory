@@ -2,11 +2,16 @@
 
 Every progress or status change is a row in ``events`` holding the full state after
 the change. An entry's current state is its newest event, so undo removes that event.
-Changing a date adds an event too. Event dates can be in the past, so "newest" always
-means the highest id.
+Changing a date adds an event too. Event dates can be in the past, or NULL if the user
+gave no date, so "newest" always means the highest id.
 
 The members of a group either all have a ``number``, which puts them in order, or none do.
 Deleting an entry can leave gaps in the numbers, so only their order means anything.
+
+``changes`` logs what each command changed, for a few days. It has no references to other
+tables, so that it still covers what was deleted.
+
+``settings`` only has the settings that the user changed.
 
 Rows have random ``uid``s and removals leave a row in ``tombstones``. Nothing reads
 these yet; they exist so that syncing between machines can be added later.
@@ -22,16 +27,18 @@ import shutil
 import sqlite3
 import unicodedata
 import uuid
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
-from media_memory import dates
+from media_memory import dates, history, settings
 from media_memory.errors import MediaMemoryError
+from media_memory.history import Change, Item, Snapshot, Value
 from media_memory.metadata import Metadata
 from media_memory.position import MediaType, Position, Status, describe
+from media_memory.settings import Setting
 
 # The SQL statements of each step, in order. The first step goes from version 1 to 2, the
 # next from 2 to 3, and so on. Never change a released step: some databases already had it.
@@ -61,6 +68,47 @@ UPGRADES: tuple[tuple[str, ...], ...] = (
         "CREATE INDEX group_members_media ON group_members(media_id)",
     ),
     ("ALTER TABLE media ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'",),
+    # Allows events without a date. SQLite can only do that by replacing the table.
+    (
+        """
+        CREATE TABLE new_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL UNIQUE,
+            media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+            status TEXT NOT NULL,
+            position TEXT NOT NULL,
+            created_at TEXT
+        )
+        """,
+        "INSERT INTO new_events (id, uid, media_id, status, position, created_at)"
+        " SELECT id, uid, media_id, status, position, created_at FROM events",
+        "DROP TABLE events",
+        "ALTER TABLE new_events RENAME TO events",
+        "CREATE INDEX events_media ON events(media_id, id)",
+    ),
+    (
+        """
+        CREATE TABLE changes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            changed_at TEXT NOT NULL,
+            action TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            item_id INTEGER NOT NULL,
+            media_id INTEGER,
+            name TEXT NOT NULL,
+            type TEXT,
+            fields TEXT NOT NULL
+        )
+        """,
+    ),
+    (
+        """
+        CREATE TABLE settings (
+            name TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+        """,
+    ),
 )
 
 SCHEMA_VERSION = 1 + len(UPGRADES)
@@ -83,7 +131,7 @@ CREATE TABLE events (
     media_id INTEGER NOT NULL REFERENCES media(id) ON DELETE CASCADE,
     status TEXT NOT NULL,
     position TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT
 );
 CREATE INDEX events_media ON events(media_id, id);
 CREATE TABLE notes (
@@ -120,6 +168,21 @@ CREATE TABLE tombstones (
     kind TEXT NOT NULL,
     deleted_at TEXT NOT NULL
 );
+CREATE TABLE changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    changed_at TEXT NOT NULL,
+    action TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    media_id INTEGER,
+    name TEXT NOT NULL,
+    type TEXT,
+    fields TEXT NOT NULL
+);
+CREATE TABLE settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -130,7 +193,7 @@ class Entry:
     type: MediaType
     status: Status
     position: Position
-    last_interaction: str
+    last_interaction: str | None
     added: str
     metadata: Metadata
 
@@ -169,6 +232,15 @@ def normalize(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text)
     plain = "".join(char for char in decomposed if not unicodedata.combining(char))
     return " ".join(plain.casefold().split())
+
+
+def _split_type(wanted: str, names: list[str]) -> tuple[MediaType | None, str]:
+    """Split 'book:dune' into its type and title, unless a title is exactly that."""
+    prefix, colon, rest = wanted.partition(":")
+    if colon and prefix in list(MediaType) and rest.strip():
+        if not any(normalize(name) == wanted for name in names):
+            return MediaType(prefix), rest.strip()
+    return None, wanted
 
 
 def _matches(wanted: str, items: list[T], name: Callable[[T], str]) -> list[T]:
@@ -264,17 +336,153 @@ class Store:
     def close(self) -> None:
         self.db.close()
 
+    # Settings
+
+    def setting(self, setting: Setting) -> str:
+        row = self.db.execute(
+            "SELECT value FROM settings WHERE name = ?", (setting.name,)
+        ).fetchone()
+        return row["value"] if row else setting.default
+
+    def change_setting(self, setting: Setting, value: str) -> None:
+        value = setting.check(value)
+        with self.db:
+            self.db.execute(
+                "INSERT INTO settings (name, value) VALUES (?, ?)"
+                " ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+                (setting.name, value),
+            )
+
+    def reset_setting(self, setting: Setting) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM settings WHERE name = ?", (setting.name,))
+
+    # History
+
+    @contextmanager
+    def _write(self) -> Iterator[None]:
+        """A transaction that also logs what it changed, unless the user turned that off."""
+        with self.db:
+            # Take the lock first, so that the log cannot include another command's changes.
+            self.db.execute("BEGIN IMMEDIATE")
+            before = self._snapshot() if self.setting(settings.HISTORY) == "on" else None
+            yield
+            now = dates.now()
+            if before is not None:
+                self.db.executemany(
+                    "INSERT INTO changes"
+                    " (changed_at, action, kind, item_id, media_id, name, type, fields)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        (
+                            change.changed_at,
+                            change.action,
+                            change.kind,
+                            change.item_id,
+                            change.media_id,
+                            change.name,
+                            change.type,
+                            json.dumps(change.fields),
+                        )
+                        for change in history.compare(before, self._snapshot(), now)
+                    ],
+                )
+            self.db.execute("DELETE FROM changes WHERE changed_at < ?", (history.oldest_kept(now),))
+
+    def _snapshot(self) -> Snapshot:
+        """Everything the user can see and change."""
+        items: Snapshot = {}
+        entries = {entry.id: entry for entry in self.entries()}
+        for entry in entries.values():
+            fields = {
+                "Title": history.text(entry.title),
+                "Status": history.text(entry.status.capitalize()),
+                "Progress": Value(entry.position, entry.where),
+                "Date": history.day(entry.last_interaction),
+                "Creator": history.text(entry.metadata.get("creator")),
+                "Released": history.text(entry.metadata.get("released")),
+                "Foreign title": history.text(entry.metadata.get("foreign_title")),
+                "ISBN": history.text(entry.metadata.get("isbn")),
+            }
+            items["title", entry.id] = Item(entry.title, entry.id, entry.type, fields)
+        for note in self.notes():
+            entry = entries[note.media_id]
+            fields = {
+                "Text": history.text(note.text),
+                "Progress": history.text(note.where),
+                "Written": history.day(note.created_at),
+            }
+            items["note", note.id] = Item(entry.title, entry.id, entry.type, fields)
+        for group in self.groups():
+            ids = [entry.id for entry in group.entries]
+            titles = [f"{entry.title} ({entry.type.label})" for entry in group.entries]
+            if group.ordered:
+                titles = [f"{number}. {title}" for number, title in enumerate(titles, 1)]
+            fields = {
+                "Name": history.text(group.name),
+                # Without an order they go by title, so a rename can move them.
+                "Titles": Value(
+                    (group.ordered, ids if group.ordered else sorted(ids)),
+                    ", ".join(titles) or None,
+                ),
+            }
+            items["group", group.id] = Item(group.name, None, None, fields)
+        return items
+
+    def history(self, query: str | None = None) -> list[Change]:
+        """Recent changes, oldest first.
+
+        ``query`` limits them to the titles, with their notes, and groups it fits best. It
+        can be a name from before a rename, or of something deleted.
+        """
+        rows = self.db.execute(
+            "SELECT * FROM changes WHERE changed_at >= ? ORDER BY id",
+            (history.oldest_kept(dates.now()),),
+        )
+        changes = [
+            Change(
+                row["changed_at"],
+                row["action"],
+                row["kind"],
+                row["item_id"],
+                row["media_id"],
+                row["name"],
+                MediaType(row["type"]) if row["type"] else None,
+                {field: tuple(values) for field, values in json.loads(row["fields"]).items()},
+            )
+            for row in rows
+        ]
+        if query is None:
+            return changes
+
+        def owner(change: Change) -> tuple[str, int]:
+            """A note belongs to its title."""
+            if change.kind == "group":
+                return "group", change.item_id
+            return "title", change.media_id
+
+        # The log has every name from before a rename. The current ones may not be in it.
+        named = [(change.name, change.type, owner(change)) for change in changes]
+        named += [(entry.title, entry.type, ("title", entry.id)) for entry in self.entries()]
+        named += [(group.name, None, ("group", group.id)) for group in self.groups()]
+        media_type, wanted = _split_type(normalize(query), [name for name, _, _ in named])
+        if not wanted:
+            raise MediaMemoryError("Give a title to look for.")
+        named = [item for item in named if media_type in (None, item[1])]
+        owners = {item[2] for item in _matches(wanted, named, lambda item: item[0])}
+        return [change for change in changes if owner(change) in owners]
+
     # Entries
 
     def entries(self) -> list[Entry]:
-        """All entries, most recent interaction first."""
+        """All entries, most recent interaction first and those without a date last."""
         rows = self.db.execute(
             """
             SELECT m.id, m.title, m.type, m.created_at AS added, m.metadata,
                 e.status, e.position, e.created_at
             FROM media m
             JOIN events e ON e.id = (SELECT MAX(id) FROM events WHERE media_id = m.id)
-            ORDER BY e.created_at DESC, e.id DESC
+            ORDER BY e.created_at DESC NULLS LAST, e.id DESC
             """
         )
         return [
@@ -300,12 +508,8 @@ class Store:
         'book:dune' limits the match to one type, and ``group`` to the entries in it.
         """
         entries = group.entries if group else self.entries()
-        wanted = normalize(query)
-        prefix, colon, rest = wanted.partition(":")
-        if colon and prefix in list(MediaType) and rest.strip():
-            if not any(normalize(entry.title) == wanted for entry in entries):
-                entries = [entry for entry in entries if entry.type == prefix]
-                wanted = rest.strip()
+        media_type, wanted = _split_type(normalize(query), [entry.title for entry in entries])
+        entries = [entry for entry in entries if media_type in (None, entry.type)]
         if not wanted:
             raise MediaMemoryError("Give a title to look for.")
 
@@ -349,37 +553,37 @@ class Store:
         media_type: MediaType,
         status: Status,
         position: Position,
-        when: str | None = None,
+        when: str | None,
         metadata: Metadata | None = None,
     ) -> Entry:
         title = self._check_title(title, media_type)
         now = dates.now()
-        with self.db:
+        with self._write():
             media_id = self.db.execute(
                 "INSERT INTO media (uid, title, type, created_at, updated_at, metadata)"
                 " VALUES (?, ?, ?, ?, ?, ?)",
                 (_uid(), title, media_type, now, now, json.dumps(metadata or {})),
             ).lastrowid
-            self._add_event(media_id, status, position, when or now)
+            self._add_event(media_id, status, position, when)
         return self.get(media_id)
 
-    def update(
-        self, entry: Entry, status: Status, position: Position, when: str | None = None
-    ) -> Entry:
-        with self.db:
-            self._add_event(entry.id, status, position, when or dates.now())
+    def update(self, entry: Entry, status: Status, position: Position, when: str | None) -> Entry:
+        with self._write():
+            self._add_event(entry.id, status, position, when)
         return self.get(entry.id)
 
-    def _add_event(self, media_id: int, status: Status, position: Position, now: str) -> None:
+    def _add_event(
+        self, media_id: int, status: Status, position: Position, when: str | None
+    ) -> None:
         self.db.execute(
             "INSERT INTO events (uid, media_id, status, position, created_at)"
             " VALUES (?, ?, ?, ?, ?)",
-            (_uid(), media_id, status, json.dumps(position), now),
+            (_uid(), media_id, status, json.dumps(position), when),
         )
 
     def rename(self, entry: Entry, title: str) -> Entry:
         title = self._check_title(title, entry.type, ignore=entry.id)
-        with self.db:
+        with self._write():
             self.db.execute(
                 "UPDATE media SET title = ?, updated_at = ? WHERE id = ?",
                 (title, dates.now(), entry.id),
@@ -387,7 +591,7 @@ class Store:
         return self.get(entry.id)
 
     def set_metadata(self, entry: Entry, metadata: Metadata) -> Entry:
-        with self.db:
+        with self._write():
             self.db.execute(
                 "UPDATE media SET metadata = ?, updated_at = ? WHERE id = ?",
                 (json.dumps(metadata), dates.now(), entry.id),
@@ -395,7 +599,8 @@ class Store:
         return self.get(entry.id)
 
     def delete(self, entry: Entry) -> None:
-        self._delete("media", entry.id)
+        with self._write():
+            self._delete("media", entry.id)
 
     def undo(self, entry: Entry | None = None) -> tuple[Entry, Entry]:
         """Take back the newest change, of one entry or of all. Returns (before, after)."""
@@ -413,16 +618,16 @@ class Store:
             raise MediaMemoryError(
                 f"{entry.title} has no changes to undo. Use 'mm delete' to remove it."
             )
-        self._delete("events", events[0]["id"])
+        with self._write():
+            self._delete("events", events[0]["id"])
         return entry, self.get(entry.id)
 
     def _delete(self, table: str, row_id: int) -> None:
-        with self.db:
-            self.db.execute(
-                f"INSERT INTO tombstones SELECT uid, ?, ? FROM {table} WHERE id = ?",
-                (table, dates.now(), row_id),
-            )
-            self.db.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,))
+        self.db.execute(
+            f"INSERT INTO tombstones SELECT uid, ?, ? FROM {table} WHERE id = ?",
+            (table, dates.now(), row_id),
+        )
+        self.db.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,))
 
     # Notes
 
@@ -455,7 +660,7 @@ class Store:
 
     def add_note(self, entry: Entry, text: str) -> Note:
         text, now = self._check_note(text), dates.now()
-        with self.db:
+        with self._write():
             note_id = self.db.execute(
                 "INSERT INTO notes (uid, media_id, text, status, position, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -465,7 +670,7 @@ class Store:
 
     def edit_note(self, note: Note, text: str) -> Note:
         text = self._check_note(text)
-        with self.db:
+        with self._write():
             self.db.execute(
                 "UPDATE notes SET text = ?, updated_at = ? WHERE id = ?",
                 (text, dates.now(), note.id),
@@ -473,7 +678,8 @@ class Store:
         return self.note(note.id)
 
     def delete_note(self, note: Note) -> None:
-        self._delete("notes", note.id)
+        with self._write():
+            self._delete("notes", note.id)
 
     @staticmethod
     def _check_note(text: str) -> str:
@@ -527,7 +733,7 @@ class Store:
 
     def create_group(self, name: str, entries: list[Entry]) -> EntryGroup:
         name, now = self._check_group_name(name), dates.now()
-        with self.db:
+        with self._write():
             group_id = self.db.execute(
                 "INSERT INTO entry_groups (uid, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
                 (_uid(), name, now, now),
@@ -541,7 +747,7 @@ class Store:
         for entry in entries:
             if entry.id in inside:
                 raise MediaMemoryError(f"{entry.title} is already in {group.name}.")
-        with self.db:
+        with self._write():
             self._add_members(group.id, entries)
             if group.ordered:
                 self._number_members(group.id, [*group.entries, *entries])
@@ -567,12 +773,12 @@ class Store:
         """Put these entries first, in this order. The others follow in the order they had."""
         chosen = {entry.id for entry in first}
         rest = [entry for entry in group.entries if entry.id not in chosen]
-        with self.db:
+        with self._write():
             self._number_members(group.id, [*first, *rest])
         return self._group(group.id)
 
     def clear_group_order(self, group: EntryGroup) -> EntryGroup:
-        with self.db:
+        with self._write():
             self.db.execute(
                 "UPDATE group_members SET number = NULL, updated_at = ? WHERE group_id = ?",
                 (dates.now(), group.id),
@@ -580,17 +786,18 @@ class Store:
         return self._group(group.id)
 
     def remove_from_group(self, group: EntryGroup, entries: list[Entry]) -> EntryGroup:
-        for entry in entries:
-            member = self.db.execute(
-                "SELECT id FROM group_members WHERE group_id = ? AND media_id = ?",
-                (group.id, entry.id),
-            ).fetchone()
-            self._delete("group_members", member["id"])
+        with self._write():
+            for entry in entries:
+                member = self.db.execute(
+                    "SELECT id FROM group_members WHERE group_id = ? AND media_id = ?",
+                    (group.id, entry.id),
+                ).fetchone()
+                self._delete("group_members", member["id"])
         return self._group(group.id)
 
     def rename_group(self, group: EntryGroup, name: str) -> EntryGroup:
         name = self._check_group_name(name, ignore=group.id)
-        with self.db:
+        with self._write():
             self.db.execute(
                 "UPDATE entry_groups SET name = ?, updated_at = ? WHERE id = ?",
                 (name, dates.now(), group.id),
@@ -599,4 +806,5 @@ class Store:
 
     def delete_group(self, group: EntryGroup) -> None:
         """Delete a group but not the entries in it."""
-        self._delete("entry_groups", group.id)
+        with self._write():
+            self._delete("entry_groups", group.id)

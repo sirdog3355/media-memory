@@ -17,6 +17,8 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("MEDIA_MEMORY_DB", str(path))
     monkeypatch.setenv("COLUMNS", "200")
     monkeypatch.delenv("MEDIA_MEMORY_DATES", raising=False)
+    monkeypatch.delenv("MEDIA_MEMORY_FINISH_DATE", raising=False)
+    monkeypatch.delenv("MEDIA_MEMORY_HISTORY", raising=False)
     return path
 
 
@@ -51,18 +53,46 @@ def test_precise_dates_apply_everywhere(mm, monkeypatch):
     commands = [("show", "severance"), ("note", "list", "severance"), ("list",), ("search", "sev")]
     for command in [*commands, ()]:
         assert "(1 year ago)" in mm(*command)
-    monkeypatch.setenv("MEDIA_MEMORY_DATES", "precise")
+    mm("config", "dates", "precise")
     for command in [*commands, ()]:
         assert "(1 year, 4 months, " in mm(*command)
     assert mm("show", "severance").count("(1 year, 4 months, ") == 2
 
 
-def test_unknown_date_setting_changes_nothing(mm, monkeypatch):
-    mm("add", "Dune", "-t", "book")
-    monkeypatch.setenv("MEDIA_MEMORY_DATES", "exact")
-    assert "Use short or precise" in mm("date", "dune", "2020-01-01", code=1)
-    monkeypatch.delenv("MEDIA_MEMORY_DATES")
-    assert "(today)" in mm("show", "dune")
+def test_settings_can_be_changed_and_reset(mm, db):
+    shown = mm("config")
+    assert "short (default), precise" in shown
+    assert "finish-date" in shown and "history" in shown
+    assert mm("config", "dates") == "dates: short\n"
+    assert mm("config", "dates", "precise") == "dates: precise\n"
+    assert mm("config", "dates") == "dates: precise\n"
+    assert read(db, "SELECT name, value FROM settings") == [("dates", "precise")]
+    assert mm("config", "dates", "--reset") == "dates: short\n"
+    assert read(db, "SELECT name, value FROM settings") == []
+
+
+def test_wrong_settings_change_nothing(mm, db):
+    mm("config", "dates", "precise")
+    assert "Use short or precise" in mm("config", "dates", "exact", code=1)
+    assert "The settings are dates, finish-date, history" in mm("config", "date", code=1)
+    assert "give only its name" in mm("config", "--reset", code=1)
+    assert "give only its name" in mm("config", "dates", "short", "--reset", code=1)
+    assert read(db, "SELECT name, value FROM settings") == [("dates", "precise")]
+
+
+def test_old_setting_variables_only_give_a_hint(mm, monkeypatch):
+    monkeypatch.setenv("MEDIA_MEMORY_DATES", "precise")
+    monkeypatch.setenv("MEDIA_MEMORY_HISTORY", "no")
+    shown = mm("config", "dates")
+    assert "Use 'mm config dates precise' instead" in shown
+    assert "Use 'mm config history' instead" in shown
+    assert "FINISH_DATE" not in shown
+    assert shown.endswith("dates: short\n")
+
+
+def test_settings_in_an_old_database(mm, old_db):
+    mm("config", "dates", "precise")
+    assert mm("config", "dates") == "dates: precise\n"
 
 
 def test_next_updates_last_interaction(mm, monkeypatch):
@@ -255,6 +285,64 @@ def test_done_on_another_day(mm):
     assert "March 05, 2020" in mm("show", "doomsday")
 
 
+def test_only_progress_changes_the_date(mm):
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
+    for args in (("status", "dune", "paused"), ("done", "dune"), ("at", "dune", "-c", "3")):
+        mm(*args)
+        assert "Last interaction on March 05, 2020" in mm("show", "dune")
+    mm("at", "dune", "-c", "2")
+    assert "(today)" in mm("show", "dune")
+    mm("date", "dune", "none")
+    mm("status", "dune", "paused")
+    assert "No date" in mm("show", "dune")
+    mm("done", "dune", "--on", "today")
+    assert "(today)" in mm("show", "dune")
+
+
+def test_finishing_can_set_today(mm):
+    mm("config", "finish-date", "today")
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
+    for args in (("done", "dune"), ("status", "dune", "done"), ("status", "dune", "dropped")):
+        mm("status", "dune", "paused")
+        assert "March 05, 2020" in mm("show", "dune")
+        mm(*args)
+        assert "(today)" in mm("show", "dune")
+        mm("date", "dune", "2020-03-05")
+        # It already has this status, so nothing was finished.
+        mm(*args)
+        assert "March 05, 2020" in mm("show", "dune")
+    mm("done", "dune", "--on", "2021-03-05")
+    assert "March 05, 2021" in mm("show", "dune")
+
+
+def test_no_date(mm):
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
+    mm("add", "Alien", "-t", "movie")
+    assert mm("date", "alien", "None") == "Alien · No date\n"
+    assert "\nNo date\n" in mm("show", "alien")
+    # Without a date it goes last, though it was changed last.
+    lines = mm("list", "--sort", "recent").splitlines()
+    assert "Dune" in lines[2]
+    assert "Alien" in lines[3] and lines[3].rstrip().endswith("No date")
+    exported = {entry["title"]: entry["last_interaction"] for entry in json.loads(mm("export"))}
+    assert exported["Alien"] is None and exported["Dune"].startswith("2020-03-05")
+    assert "Alien,movie,planned,Not started,,," in mm("export", "-f", "csv")
+
+    mm("date", "alien", "2020-03-05")
+    assert mm("undo", "alien") == "Alien: back to no date\n"
+    assert "(today)" in mm("undo", "alien")
+
+
+def test_add_and_finish_without_a_date(mm):
+    added = mm("add", "Dune", "-t", "book", "-c", "3", "--date", "none")
+    assert added == "Dune · Chapter 3 · No date\n"
+    # Progress sets a date again.
+    mm("next", "dune")
+    assert "(today)" in mm("show", "dune")
+    assert mm("done", "dune", "--on", "none") == "Dune · Done · No date\n"
+    assert "No date" in mm("show", "dune")
+
+
 @pytest.mark.parametrize("day", ["9999-01-01", "2026-02-30", "soon", "", "9999999999 days ago"])
 def test_bad_dates_change_nothing(mm, day):
     mm("add", "Dune", "-t", "book", "-c", "3")
@@ -350,6 +438,105 @@ def test_newer_database_is_refused(mm, db):
     connection.execute("PRAGMA user_version = 99")
     connection.close()
     assert "newer version" in mm("list", code=1)
+
+
+# History
+
+
+def test_history_shows_before_and_after(mm):
+    mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
+    mm("date", "dune", "2021-04-06")
+    mm("at", "dune", "-c", "4")
+    mm("date", "dune", "none")
+    mm("meta", "dune", "--creator", "Frank Herbert")
+    mm("rename", "dune", "Arrakis")
+    added, dated, moved, undated, credited, renamed = mm("history").split("\n\n")
+    assert added.startswith("Dune (Book)  added ") and "(today) at " in added
+    assert added.splitlines()[1:3] == ["Title: Dune", "Status: Active"]
+    [line] = dated.splitlines()[1:]
+    assert line.startswith("Date: March 05, 2020 (") and " -> April 06, 2021 (" in line
+    assert "Progress: Chapter 3 -> Chapter 4\nDate: April 06, 2021" in moved
+    assert undated.endswith("(today) -> none")
+    assert credited.endswith("\nCreator: none -> Frank Herbert")
+    assert renamed.endswith("\nTitle: Dune -> Arrakis\n")
+    # Both the old and the new title find all of it.
+    assert mm("history", "dune") == mm("history", "book:arrakis") == mm("history")
+    assert "No changes to 'movie:dune'" in mm("history", "movie:dune")
+
+
+def test_history_covers_what_was_deleted_and_undone(mm):
+    mm("add", "Dune", "-t", "book", "-c", "3")
+    mm("add", "Alien", "-t", "movie", "--time", "1:12")
+    mm("group", "create", "Sci-fi", "alien", "dune")
+    mm("group", "order", "sci-fi", "dune")
+    mm("note", "add", "dune", "Who is Irulan?")
+    mm("note", "edit", "1", "One\nTwo")
+    mm("done", "alien")
+    mm("undo", "alien")
+    mm("delete", "dune", "--yes")
+    shown = mm("history", "dune")
+    assert "Alien" not in shown
+    assert "Note #1 on Dune  added " in shown
+    assert "Text before: Who is Irulan?\nText after: One\nTwo\n" in shown
+    title, note = shown.split("\n\n")[-2:]
+    assert "Dune (Book)  deleted" in title and "Progress: Chapter 3" in title
+    assert "deleted" in note and "Text: One\nTwo\nProgress: Chapter 3\nWritten: " in note
+    shown = mm("history", "alien")
+    assert "Progress: Stopped at 1:12:00 -> Watched" in shown
+    assert "Progress: Watched -> Stopped at 1:12:00" in shown
+    shown = mm("history", "sci-fi")
+    assert "Titles: Alien (Movie), Dune (Book) -> 1. Dune (Book), 2. Alien (Movie)" in shown
+    assert "Titles: 1. Dune (Book), 2. Alien (Movie) -> 1. Alien (Movie)" in shown
+    mm("group", "delete", "sci-fi", "--yes")
+    assert mm("history").endswith("Name: Sci-fi\nTitles: 1. Alien (Movie)\n")
+
+
+def test_history_leaves_out_what_did_not_change(mm):
+    mm("add", "Dune", "-t", "book")
+    mm("add", "Alien", "-t", "movie")
+    mm("group", "create", "Sci-fi", "alien", "dune")
+    before = mm("history")
+    mm("status", "dune", "planned")
+    mm("date", "dune", "today")
+    assert mm("history") == before
+    # Renaming a title moves it in a group without an order, but does not change the group.
+    mm("rename", "alien", "Zardoz")
+    assert mm("history").count("Group Sci-fi") == 1
+
+
+def test_history_is_kept_for_seven_days(mm, db, monkeypatch):
+    def on(day):
+        monkeypatch.setattr(dates, "now", lambda: f"2020-03-{day}T12:00:00+00:00")
+
+    on("01")
+    mm("add", "Dune", "-t", "book")
+    on("05")
+    mm("add", "Alien", "-t", "movie")
+    on("08")
+    assert "Dune" in mm("history")
+    on("09")
+    assert "Dune" not in mm("history") and "Alien" in mm("history")
+    mm("config", "history", "off")
+    mm("next", "dune")
+    assert read(db, "SELECT name FROM changes") == [("Alien",)]
+
+
+def test_history_can_be_turned_off(mm):
+    mm("add", "Dune", "-t", "book")
+    mm("config", "history", "off")
+    mm("next", "dune")
+    shown = mm("history")
+    assert "added" in shown and "changed" not in shown and "not logged" in shown
+    mm("config", "history", "on")
+    mm("next", "dune")
+    shown = mm("history")
+    assert "changed" in shown and "not logged" not in shown
+
+
+def test_history_of_an_old_database(mm, old_db):
+    assert "No changes in the last 7 days." in mm("history")
+    mm("date", "mad max", "2021-04-06")
+    assert "Date: March 05, 2020 (" in mm("history")
 
 
 # Groups
@@ -507,6 +694,13 @@ def test_metadata_can_be_added_to_an_old_database(mm, old_db):
     mm("meta", "dune", "--creator", "Frank Herbert")
     shown = mm("show", "dune")
     assert "By Frank Herbert" in shown and "Shadout Mapes" in shown
+
+
+def test_date_can_be_removed_in_an_old_database(mm, old_db):
+    before = mm("show", "dune")
+    assert "No date" in mm("date", "dune", "none")
+    mm("undo", "dune")
+    assert mm("show", "dune") == before
 
 
 def test_failed_upgrade_changes_nothing(mm, old_db, monkeypatch):
