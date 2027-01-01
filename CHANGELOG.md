@@ -25,9 +25,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The date of a title only changes when you add it or your progress changes. `mm status` and `mm done` now keep it, so use `mm done --on today` to change it as you finish. Use `mm config finish-date today` to always use today's date for titles you mark `done` or `dropped`. ( PR [#37](https://github.com/sirdog3355/media-memory/pull/37) )
 - `MEDIA_MEMORY_DATES` no longer does anything. Use `mm config dates precise` instead. ( PR [#40](https://github.com/sirdog3355/media-memory/pull/40) )
 
-### Miscellaneous
-- Releases before 1.0.0 are now marked as pre-releases on GitHub. ( PR [#42](https://github.com/sirdog3355/media-memory/pull/42) )
-
 ## [0.3.0] - 2026-12-31
 
 ### Features
