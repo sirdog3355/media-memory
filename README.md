@@ -15,7 +15,7 @@
   <a href="https://github.com/sirdog3355/media-memory/issues"><img src="https://img.shields.io/github/issues/sirdog3355/media-memory?color=blue" alt="Open issues"></a>
 </p>
 <p align="center">
-  <i>AI writes most of the code. Humans come up with the ideas, set the requirements, decide what goes in, and test it.</i>
+  <i>AI writes and tests the code. The maintainer comes up with the ideas, sets the requirements, and decides what goes in. The maintainer has limited-to-no familiarity with the source code itself.</i>
 </p>
 <br>
 
