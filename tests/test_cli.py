@@ -25,7 +25,8 @@ def db(tmp_path, monkeypatch):
 @pytest.fixture
 def mm(db):
     def run(*args, code=0, **kwargs):
-        result = CliRunner().invoke(app, list(args), **kwargs)
+        # Otherwise a crash would look like an expected error, which also exits with 1.
+        result = CliRunner().invoke(app, list(args), catch_exceptions=False, **kwargs)
         assert result.exit_code == code, result.output
         return result.output
 
@@ -34,14 +35,7 @@ def mm(db):
 
 def test_first_run_suggests_adding(mm):
     assert "mm add" in mm()
-
-
-def test_next_records_when_it_happened(mm, monkeypatch):
-    monkeypatch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
-    mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
-    assert "Last interaction on March 05, 2020 (" in mm("show", "severance")
-    assert "years ago)" in mm("search", "sever")
-    monkeypatch.undo()
+    assert "Nothing to list" in mm("list")
 
 
 def test_precise_dates_apply_everywhere(mm, monkeypatch):
@@ -59,16 +53,16 @@ def test_precise_dates_apply_everywhere(mm, monkeypatch):
     assert mm("show", "severance").count("(1 year, 4 months, ") == 2
 
 
-def test_settings_can_be_changed_and_reset(mm, db):
+def test_settings_can_be_changed_and_reset(mm, old_db):
     shown = mm("config")
     assert "short (default), precise" in shown
     assert "finish-date" in shown and "history" in shown
     assert mm("config", "dates") == "dates: short\n"
     assert mm("config", "dates", "precise") == "dates: precise\n"
     assert mm("config", "dates") == "dates: precise\n"
-    assert read(db, "SELECT name, value FROM settings") == [("dates", "precise")]
+    assert read(old_db, "SELECT name, value FROM settings") == [("dates", "precise")]
     assert mm("config", "dates", "--reset") == "dates: short\n"
-    assert read(db, "SELECT name, value FROM settings") == []
+    assert read(old_db, "SELECT name, value FROM settings") == []
 
 
 def test_wrong_settings_change_nothing(mm, db):
@@ -88,19 +82,27 @@ def test_old_setting_variables_only_give_a_hint(mm, monkeypatch):
     assert "Use 'mm config history' instead" in shown
     assert "FINISH_DATE" not in shown
     assert shown.endswith("dates: short\n")
-
-
-def test_settings_in_an_old_database(mm, old_db):
-    mm("config", "dates", "precise")
-    assert mm("config", "dates") == "dates: precise\n"
+    mm("add", "Dune", "-t", "book", "--date", "2020-03-05")
+    assert "years ago)" in mm("show", "dune")
 
 
 def test_next_updates_last_interaction(mm, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
         mm("add", "Severance", "--type", "tv", "-s", "2", "-e", "4")
+    assert "Last interaction on March 05, 2020 (" in mm("show", "severance")
+    assert "years ago)" in mm("search", "sever")
     assert "Season 2, Episode 5" in mm("next", "sev")
     assert "(today)" in mm("show", "severance")
+
+
+def test_next_by_several_or_to_a_new_season_or_volume(mm):
+    mm("add", "Berserk", "-t", "manga", "-v", "3", "-c", "20", "--status", "paused")
+    assert "Volume 3, Chapter 23" in mm("next", "berserk", "3")
+    assert "Berserk · Manga · Active" in mm("show", "berserk")
+    assert "Volume 4, Chapter 23" in mm("next", "berserk", "--volume")
+    mm("add", "Severance", "-t", "tv", "-s", "2", "-e", "4")
+    assert "Season 3, Episode 1" in mm("next", "severance", "--season")
 
 
 def test_list_keeps_each_title_on_one_line(mm, monkeypatch):
@@ -110,6 +112,7 @@ def test_list_keeps_each_title_on_one_line(mm, monkeypatch):
     mm("date", "modern", "24 days ago")
     lines = mm("list").splitlines()
     assert len(lines) == 4
+    assert "Avengers: Doomsday" in lines[2] and "Modern Family" in lines[3]
     assert "Season 5, Episode 12" in lines[3] and lines[3].rstrip().endswith("(24 days ago)")
 
 
@@ -126,9 +129,11 @@ def test_narrow_list_wraps_titles_but_not_dates(mm, monkeypatch):
     monkeypatch.setenv("COLUMNS", "60")
     mm("add", "Avengers: Doomsday", "-t", "movie")
     mm("date", "avengers", "2020-03-05")
-    listed = mm("list")
-    assert "Mar 05, 2020 (" in listed and "years ago)" in listed
-    assert "…" not in listed
+    headings, line, *rows = mm("list").splitlines()
+    assert len(line) == 60
+    assert "Mar 05, 2020 (" in rows[0] and rows[0].endswith("years ago)")
+    title = slice(headings.index("Title"), headings.index("Where"))
+    assert len(rows) > 1 and "".join(row[title].strip() for row in rows) == "Avengers:Doomsday"
 
 
 def test_notes_do_not_count_as_an_interaction(mm, monkeypatch):
@@ -139,23 +144,31 @@ def test_notes_do_not_count_as_an_interaction(mm, monkeypatch):
     assert "Last interaction on March 05, 2020" in mm("show", "severance")
 
 
-def test_plain_mm_shows_only_active(mm):
+def test_plain_mm_shows_only_active_and_list_can_filter(mm):
     mm("add", "Dune", "-t", "book")
     mm("add", "Saga", "-t", "comic", "-i", "54")
-    assert "Saga" in mm() and "Dune" not in mm()
-    assert "Dune" in mm("list")
-    assert "Saga" not in mm("list", "--type", "book")
+    mm("add", "Fargo", "-t", "tv", "--status", "paused")
+    mm("add", "Alien", "-t", "movie", "--status", "done")
+
+    def titles(*args):
+        return [line.split()[1] for line in mm(*args).splitlines()[2:]]
+
+    assert titles() == ["Saga"]
+    assert titles("list") == ["Alien", "Dune", "Fargo", "Saga"]
+    assert titles("list", "--type", "book") == ["Dune"]
+    assert titles("list", "--status", "paused") == ["Fargo"]
 
 
 def test_list_order(mm):
     for title in ("Zodiac", "Élite", "dune", "Fargo", "Alien"):
         mm("add", title, "-t", "movie")
+    mm("date", "alien", "2020-03-05")
 
     def order(*args):
         return [line.split()[1] for line in mm(*args).splitlines()[2:]]
 
     by_title = ["Alien", "dune", "Élite", "Fargo", "Zodiac"]
-    recent = ["Alien", "Fargo", "dune", "Élite", "Zodiac"]
+    recent = ["Fargo", "dune", "Élite", "Zodiac", "Alien"]
     assert order("list") == order("list", "--sort", "title") == by_title
     assert order("list", "--sort", "recent") == recent
     assert order("search", "") == recent
@@ -165,7 +178,7 @@ def test_list_order(mm):
 def test_list_order_by_type_status_and_date_added(mm):
     mm("add", "Dune", "-t", "book", "--status", "done")
     mm("add", "Severance", "-t", "tv", "--status", "active")
-    mm("add", "Alien", "-t", "movie", "--status", "done")
+    mm("add", "Alien", "-t", "movie", "--status", "done", "--date", "2019-03-05")
     mm("add", "Berserk", "-t", "manga", "--status", "planned")
     mm("add", "Fargo", "-t", "tv", "--status", "paused")
     mm("date", "fargo", "2020-03-05")
@@ -176,7 +189,7 @@ def test_list_order_by_type_status_and_date_added(mm):
 
     assert order("type") == ["Fargo", "Severance", "Alien", "Berserk", "Dune"]
     assert order("status") == ["Berserk", "Severance", "Fargo", "Alien", "Dune"]
-    # Later interactions do not change when a title was added.
+    # The dates of interactions do not change when a title was added.
     assert order("added") == ["Fargo", "Berserk", "Alien", "Severance", "Dune"]
 
 
@@ -209,6 +222,8 @@ def test_movie(mm):
     shown = mm("show", "blade")
     assert "Blade Runner · Movie · Done\nLast interaction on" in shown
     assert "Watched" in mm("list")
+    mm("status", "blade", "active")
+    assert "Not started" in mm("show", "blade")
 
 
 def test_show_leaves_out_position_only_when_done_without_one(mm):
@@ -237,8 +252,10 @@ def test_note_lifecycle(mm):
     listed = mm("note", "list", "berserk")
     assert "#1" in listed and "Chapter 364" in listed and "boat arc" in listed
     assert "Berserk" in mm("search", "BOAT")
+    mm("note", "add", "berserk", "Another note")
     mm("note", "edit", "1", "New text")
-    assert "New text" in mm("show", "berserk")
+    shown = mm("show", "berserk")
+    assert "New text" in shown and "Another note" in shown
     mm("note", "delete", "1", input="n\n", code=1)
     assert "New text" in mm("show", "berserk")
     mm("note", "delete", "1", input="y\n")
@@ -259,7 +276,7 @@ def test_note_editor(mm, tmp_path, monkeypatch):
 
 
 def test_change_the_date(mm):
-    mm("add", "Doomsday", "-t", "movie", "--status", "done")
+    mm("add", "Doomsday", "-t", "movie", "--status", "done", "--date", "yesterday")
     mm("add", "Dune", "-t", "book", "-c", "3")
     assert "(2 days ago)" in mm("date", "doomsday", "2 days ago")
     shown = mm("show", "doomsday")
@@ -268,7 +285,7 @@ def test_change_the_date(mm):
     assert listed.index("Dune") < listed.index("Doomsday")
     # The date was the last thing changed, though it is not the most recent date.
     assert "Doomsday: back to" in mm("undo")
-    assert "(today)" in mm("show", "doomsday")
+    assert "(yesterday)" in mm("show", "doomsday")
 
 
 def test_add_on_another_day(mm):
@@ -287,9 +304,16 @@ def test_done_on_another_day(mm):
 
 def test_only_progress_changes_the_date(mm):
     mm("add", "Dune", "-t", "book", "-c", "3", "--date", "2020-03-05")
-    for args in (("status", "dune", "paused"), ("done", "dune"), ("at", "dune", "-c", "3")):
+    for args, status in (
+        (("status", "dune", "paused"), "Paused"),
+        (("status", "dune", "dropped"), "Dropped"),
+        (("done", "dune"), "Done"),
+        (("at", "dune", "-c", "3"), "Active"),
+    ):
         mm(*args)
-        assert "Last interaction on March 05, 2020" in mm("show", "dune")
+        shown = mm("show", "dune")
+        assert f"Dune · Book · {status}\n" in shown
+        assert "Last interaction on March 05, 2020" in shown
     mm("at", "dune", "-c", "2")
     assert "(today)" in mm("show", "dune")
     mm("date", "dune", "none")
@@ -346,29 +370,36 @@ def test_add_and_finish_without_a_date(mm):
 @pytest.mark.parametrize("day", ["9999-01-01", "2026-02-30", "soon", "", "9999999999 days ago"])
 def test_bad_dates_change_nothing(mm, day):
     mm("add", "Dune", "-t", "book", "-c", "3")
+    before = mm("show", "dune")
     mm("done", "dune", "--on", day, code=1)
     mm("date", "dune", day, code=1)
     mm("add", "Saga", "-t", "comic", "--date", day, code=1)
     assert "Saga" not in mm("list")
-    assert "Active" in mm("show", "dune")
+    assert mm("show", "dune") == before
 
 
 @pytest.mark.parametrize("original", ["/users/own", None])
 def test_packaged_app_hides_its_libraries_from_the_editor(monkeypatch, original):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setenv("LD_LIBRARY_PATH", "/usr/lib/media-memory/_internal")
+    monkeypatch.delenv("LD_LIBRARY_PATH_ORIG", raising=False)
     if original:
         monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", original)
-    assert editor_environment().get("LD_LIBRARY_PATH") == original
+    libraries = {k: v for k, v in editor_environment().items() if k.startswith("LD_LIBRARY_PATH")}
+    assert libraries == ({"LD_LIBRARY_PATH": original} if original else {})
 
 
 def test_rename_and_delete(mm, db):
+    mm("add", "Dune", "-t", "book")
     mm("add", "Sevrance", "-t", "tv")
     mm("note", "add", "sev", "secret")
     mm("rename", "sev", "Severance")
-    assert "Severance" in mm("list")
+    mm("delete", "severance", input="n\n", code=1)
+    listed = mm("list")
+    assert "Severance" in listed and "Dune" in listed
     mm("delete", "severance", "--yes")
-    assert "Nothing to list" in mm("list")
+    listed = mm("list")
+    assert "Severance" not in listed and "Dune" in listed
     connection = sqlite3.connect(db)
     assert connection.execute("SELECT COUNT(*) FROM notes").fetchone() == (0,)
     connection.close()
@@ -411,7 +442,7 @@ def test_bad_metadata_changes_nothing(mm):
     before = mm("show", "dune")
     for released in ("soon", "1965-13", "1965-02-30", "0000"):
         mm("meta", "dune", "--creator", "Someone", "--released", released, code=1)
-    for isbn in ("9780441013594", "0441013590", "1234", "1239780441013"):
+    for isbn in ("9780441013594", "0441013590", "1234", "1239780441010"):
         mm("meta", "dune", "--isbn", isbn, code=1)
     assert mm("show", "dune") == before
     assert "ISBN" in mm("add", "Alien", "-t", "movie", "--isbn", "9780441013593", code=1)
@@ -421,8 +452,10 @@ def test_bad_metadata_changes_nothing(mm):
 def test_metadata_in_search_and_export(mm):
     mm("add", "Your Name", "-t", "movie", "--foreign-title", "君の名は。", "--released", "2999")
     mm("add", "Dune", "-t", "book", "--creator", "Frank Herbert", "--isbn", "0-8044-2957-X")
-    assert "Your Name" in mm("search", "君の")
-    assert "Dune" in mm("search", "herbert")
+    found = mm("search", "君の")
+    assert "Your Name" in found and "Dune" not in found
+    found = mm("search", "herbert")
+    assert "Dune" in found and "Your Name" not in found
     entries = {entry["title"]: entry for entry in json.loads(mm("export"))}
     assert entries["Your Name"]["foreign_title"] == "君の名は。"
     assert entries["Your Name"]["released"] == "2999"
@@ -491,11 +524,14 @@ def test_history_covers_what_was_deleted_and_undone(mm):
     assert mm("history").endswith("Name: Sci-fi\nTitles: 1. Alien (Movie)\n")
 
 
-def test_history_leaves_out_what_did_not_change(mm):
+def test_history_leaves_out_what_did_not_change(mm, monkeypatch):
+    monkeypatch.setattr(dates, "now", lambda: "2020-03-05T12:00:00+00:00")
     mm("add", "Dune", "-t", "book")
     mm("add", "Alien", "-t", "movie")
     mm("group", "create", "Sci-fi", "alien", "dune")
     before = mm("history")
+    # Another time on the same day is the same date.
+    monkeypatch.setattr(dates, "now", lambda: "2020-03-05T13:00:00+00:00")
     mm("status", "dune", "planned")
     mm("date", "dune", "today")
     assert mm("history") == before
@@ -569,6 +605,8 @@ def test_group_holds_any_type_and_needs_no_order(mm, series):
 
 def test_group_order(mm, series):
     mm("group", "create", "Cycle", "brisingr", "book:eragon", "eldest")
+    mm("group", "create", "Dragons", "brisingr", "inheritance")
+    mm("group", "order", "dragons", "inheritance")
     # Inside a group there is only one Eragon, so it needs no type.
     shown = mm("group", "order", "cycle", "eragon", "eldest")
     assert titles_in(shown) == ["Eragon", "Eldest", "Brisingr"]
@@ -584,6 +622,7 @@ def test_group_order(mm, series):
     shown = mm("group", "order", "cycle", "--clear")
     assert titles_in(shown) == ["Brisingr", "Eragon", "Inheritance"]
     assert "#" not in shown
+    assert titles_in(mm("group", "show", "dragons")) == ["Inheritance", "Brisingr"]
 
 
 def test_entry_in_several_groups(mm, series):
@@ -602,7 +641,10 @@ def test_entry_in_several_groups(mm, series):
 
 def test_group_rename_remove_and_delete(mm, series, db):
     mm("group", "create", "Cycel", "eldest", "brisingr")
+    mm("group", "create", "Dragons")
     mm("group", "rename", "cycel", "Cycle")
+    assert mm("group", "list") == "Cycle · 2 titles\nDragons · 0 titles\n"
+    mm("group", "delete", "dragons", "--yes")
     assert titles_in(mm("group", "remove", "cycle", "eldest")) == ["Brisingr"]
     mm("group", "delete", "cycle", input="n\n", code=1)
     mm("group", "delete", "cycle", "--yes")
@@ -704,25 +746,29 @@ def test_date_can_be_removed_in_an_old_database(mm, old_db):
 
 
 def test_failed_upgrade_changes_nothing(mm, old_db, monkeypatch):
-    before = contents(old_db)
+    before = old_db.read_bytes()
     add_upgrades(monkeypatch, ADD_COLUMN, ("DELETE FROM notes", "SELECT * FROM missing"))
     assert "left as it was" in mm("list", code=1)
-    assert contents(old_db) == before
-    assert read(old_db, "PRAGMA user_version") == [(1,)]
+    assert old_db.read_bytes() == before
     assert list(old_db.parent.iterdir()) == [old_db]
 
 
 def test_upgrade_that_orphans_rows_is_refused(mm, old_db, monkeypatch):
-    before = contents(old_db)
+    before = old_db.read_bytes()
     add_upgrades(monkeypatch, ("DELETE FROM media WHERE title = 'Dune'",))
     assert "left as it was" in mm("list", code=1)
-    assert contents(old_db) == before
+    assert old_db.read_bytes() == before
 
 
-def test_upgrade_keeps_an_earlier_backup(mm, old_db, monkeypatch):
+def test_upgrade_runs_only_the_missing_steps(mm, old_db, monkeypatch):
+    mm("list")
+    add_upgrades(monkeypatch, ADD_COLUMN)
+    assert "Severance" in mm("list")
+
+
+def test_upgrade_keeps_an_earlier_backup(mm, old_db):
     earlier = old_db.with_name("media.db.v1.bak")
     earlier.write_text("earlier")
-    add_upgrades(monkeypatch, ADD_COLUMN)
     mm("list")
     assert earlier.read_text() == "earlier"
     assert old_db.with_name("media.db.v1.2.bak").exists()
@@ -731,12 +777,14 @@ def test_upgrade_keeps_an_earlier_backup(mm, old_db, monkeypatch):
 def test_new_and_upgraded_databases_have_the_same_tables(mm, old_db, tmp_path, monkeypatch):
     def schema(path):
         names = read(path, "SELECT type, name, tbl_name FROM sqlite_master")
-        columns = {
-            name: {column[1:] for column in read(path, f"PRAGMA table_info({name})")}
-            for kind, name, _ in names
-            if kind == "table"
-        }
-        return set(names), columns
+        details = {}
+        for kind, name, _ in names:
+            if kind == "table":
+                columns = {column[1:] for column in read(path, f"PRAGMA table_info({name})")}
+                details[name] = columns, read(path, f"PRAGMA foreign_key_list({name})")
+            else:
+                details[name] = [row[2] for row in read(path, f"PRAGMA index_info({name})")]
+        return set(names), details
 
     mm("list")
     new_db = tmp_path / "new.db"
