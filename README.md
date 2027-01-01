@@ -211,7 +211,7 @@ uv run ruff format
 
 `packaging/build.sh` builds the Linux packages (it needs [nfpm](https://nfpm.goreleaser.com)), and `packaging/test.sh debian:12` tries one in Docker. `packaging/test-repository.sh fedora:latest` tries an update through a package repository.
 
-To release, set the version in `pyproject.toml`, run `uv lock`, move the `[Unreleased]` entries in `CHANGELOG.md` under a heading such as `## [0.1.0] - 2026-12-31`, and push a matching tag such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages. Versions before 1.0.0 are marked as pre-releases.
+`dev` always has the version and changelog section of the next release, and CI checks this. To release, merge `dev` into `main` and push a matching tag there, such as `v0.1.0`. GitHub Actions builds, tests and publishes the packages, with that changelog section as the release notes. It also signs the RPMs and the APT and RPM repositories with the `RPM_SIGNING_KEY` secret, and publishes the repositories on GitHub Pages. Versions before 1.0.0 are marked as pre-releases.
 
 ## License
 
