@@ -9,21 +9,37 @@ permissions:
   contents: read
 
 jobs:
+  # The full tests take about 5 minutes, so pull requests into dev only run them when they
+  # change how the packages are made. Tags and pull requests into main always run them.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The merge commit and its parents, to compare with the base branch.
+          fetch-depth: 2
+      - id: scope
+        shell: bash
+        run: |
+          scope=full
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" != main ]; then
+              scope=$(git diff --name-only --no-renames HEAD^1 HEAD | packaging/test-scope.sh)
+          fi
+          echo "Package tests: $scope" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: scope
+    if: needs.scope.outputs.scope != 'none'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-24.04
-            arch: x86_64
-            nfpm_sha256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
-            images: debian:12 ubuntu:22.04 fedora:latest rockylinux/rockylinux:9 opensuse/leap:15.6 archlinux:latest
-          - runner: ubuntu-24.04-arm
-            arch: arm64
-            nfpm_sha256: c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde
-            # Arch Linux publishes no ARM image.
-            images: debian:12 ubuntu:22.04 fedora:latest rockylinux/rockylinux:9 opensuse/leap:15.6
-    runs-on: ${{ matrix.runner }}
+        arch: ${{ fromJSON(needs.scope.outputs.scope == 'full' && '["x86_64", "arm64"]' || '["x86_64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    env:
+      IMAGES: ${{ needs.scope.outputs.scope == 'full' && 'debian:12 ubuntu:22.04 fedora:latest rockylinux/rockylinux:9 opensuse/leap:15.6' || 'debian:12' }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -37,16 +53,26 @@ jobs:
         env:
           VERSION: 2.49.2
         run: |
-          curl -fsSLo nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v$VERSION/nfpm_${VERSION}_Linux_${{ matrix.arch }}.tar.gz"
-          echo "${{ matrix.nfpm_sha256 }}  nfpm.tar.gz" | sha256sum --check
-          sudo tar xzf nfpm.tar.gz -C /usr/local/bin nfpm
+          file="nfpm_${VERSION}_Linux_${{ matrix.arch }}.tar.gz"
+          curl -fsSLO "https://github.com/goreleaser/nfpm/releases/download/v$VERSION/$file"
+          sha256sum --check --ignore-missing <<END
+          494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15  nfpm_${VERSION}_Linux_x86_64.tar.gz
+          c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde  nfpm_${VERSION}_Linux_arm64.tar.gz
+          END
+          sudo tar xzf "$file" -C /usr/local/bin nfpm
       - run: packaging/build.sh
       - name: Try the packages on real distributions
-        run: for image in ${{ matrix.images }}; do packaging/test.sh "$image"; done
+        run: for image in $IMAGES; do packaging/test.sh "$image"; done
+      - name: Try the Arch Linux package
+        # Arch Linux publishes no ARM image.
+        if: needs.scope.outputs.scope == 'full' && matrix.arch == 'x86_64'
+        run: packaging/test.sh archlinux:latest
       - name: Install the repository tools
+        if: needs.scope.outputs.scope == 'full'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils createrepo-c rpm
       - name: Try updating from a repository
-        run: packaging/test-repository.sh debian:12 ubuntu:22.04 fedora:latest rockylinux/rockylinux:9 opensuse/leap:15.6
+        if: needs.scope.outputs.scope == 'full'
+        run: packaging/test-repository.sh $IMAGES
       - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.arch }}
