@@ -18,16 +18,11 @@ These rules apply to every coding agent, whichever model or tool it runs on.
 
 - A release is one pull request, from `dev` into `main`, and then a tag. Never
   open a separate pull request to prepare one.
-- So `dev` always has the version of the next release. The first pull request
-  after a release does this, and CI fails until it does:
-  - Raise the version with `uv version --bump minor` (or `patch`).
-  - Put the release date in the changelog heading of the released version, if it
-    still says `Unreleased`.
-  - Add a heading above it for the new version, `## [X.Y.Z] - Unreleased`, and
-    its link at the end of the file.
-- Later pull requests add their changelog entries under that heading. Leave the
-  heading as `Unreleased` when releasing: the release notes get the date of the
-  release by themselves.
+- Choose the version when tagging `main` with `vX.Y.Z`. Source installs and
+  Linux packages derive their version from Git. Never bump it by hand.
+- Add changelog entries under `## [Unreleased]`. When first adding an entry
+  after a release, move the previous entries under a heading with the actual
+  released version and date, and update the comparison links at the bottom.
 - Every release before 1.0.0 is marked as a pre-release on GitHub. The release
   job in `.github/workflows/packages.yml` does this from the tag. Do the same if
   you ever create or edit a release by hand.
