@@ -4,12 +4,10 @@ The store compares everything the user can see before and after each command tha
 so the log covers every kind of change without each of them having to describe itself.
 """
 
-import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from media_memory import dates
-from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType
 
 DAYS = 7
@@ -62,14 +60,6 @@ class Change:
         if self.kind == "group":
             return f"Group {self.name}"
         return f"{self.name} ({self.type.label})"
-
-
-def enabled() -> bool:
-    """Whether to log changes."""
-    choice = os.environ.get("MEDIA_MEMORY_HISTORY") or "on"
-    if choice not in ("on", "off"):
-        raise MediaMemoryError(f"MEDIA_MEMORY_HISTORY is '{choice}'. Use on or off.")
-    return choice == "on"
 
 
 def oldest_kept(now: str) -> str:

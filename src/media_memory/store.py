@@ -11,6 +11,8 @@ Deleting an entry can leave gaps in the numbers, so only their order means anyth
 ``changes`` logs what each command changed, for a few days. It has no references to other
 tables, so that it still covers what was deleted.
 
+``settings`` only has the settings that the user changed.
+
 Rows have random ``uid``s and removals leave a row in ``tombstones``. Nothing reads
 these yet; they exist so that syncing between machines can be added later.
 
@@ -31,11 +33,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
-from media_memory import dates, history
+from media_memory import dates, history, settings
 from media_memory.errors import MediaMemoryError
 from media_memory.history import Change, Item, Snapshot, Value
 from media_memory.metadata import Metadata
 from media_memory.position import MediaType, Position, Status, describe
+from media_memory.settings import Setting
 
 # The SQL statements of each step, in order. The first step goes from version 1 to 2, the
 # next from 2 to 3, and so on. Never change a released step: some databases already had it.
@@ -95,6 +98,14 @@ UPGRADES: tuple[tuple[str, ...], ...] = (
             name TEXT NOT NULL,
             type TEXT,
             fields TEXT NOT NULL
+        )
+        """,
+    ),
+    (
+        """
+        CREATE TABLE settings (
+            name TEXT PRIMARY KEY,
+            value TEXT NOT NULL
         )
         """,
     ),
@@ -167,6 +178,10 @@ CREATE TABLE changes (
     name TEXT NOT NULL,
     type TEXT,
     fields TEXT NOT NULL
+);
+CREATE TABLE settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 """
 
@@ -321,6 +336,27 @@ class Store:
     def close(self) -> None:
         self.db.close()
 
+    # Settings
+
+    def setting(self, setting: Setting) -> str:
+        row = self.db.execute(
+            "SELECT value FROM settings WHERE name = ?", (setting.name,)
+        ).fetchone()
+        return row["value"] if row else setting.default
+
+    def change_setting(self, setting: Setting, value: str) -> None:
+        value = setting.check(value)
+        with self.db:
+            self.db.execute(
+                "INSERT INTO settings (name, value) VALUES (?, ?)"
+                " ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+                (setting.name, value),
+            )
+
+    def reset_setting(self, setting: Setting) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM settings WHERE name = ?", (setting.name,))
+
     # History
 
     @contextmanager
@@ -329,7 +365,7 @@ class Store:
         with self.db:
             # Take the lock first, so that the log cannot include another command's changes.
             self.db.execute("BEGIN IMMEDIATE")
-            before = self._snapshot() if history.enabled() else None
+            before = self._snapshot() if self.setting(settings.HISTORY) == "on" else None
             yield
             now = dates.now()
             if before is not None:

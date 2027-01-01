@@ -115,6 +115,7 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm history` | Show [what changed](#history) in the last 7 days. Add a title, such as `mm history dune`, to see only its changes |
 | `mm rename dune "Dune Messiah"` | Change a title |
 | `mm delete dune` | Delete a title and its notes |
+| `mm config` | Show or change your [settings](#settings) |
 | `mm export --format csv` | Export as JSON (the default) or CSV |
 
 You only need to type part of a title. If a book and a movie share a name, use `book:dune` or `movie:dune`.
@@ -168,14 +169,24 @@ Dune (Book)  changed December 31, 2026 (today) at 14:32
 Date: December 20, 2026 (11 days ago) -> December 31, 2026 (today)
 ```
 
-Changes are logged for 7 days, in the same file as [your data](#your-data). To turn this off, set the environment variable `MEDIA_MEMORY_HISTORY=off`. The default is `on`. Changes already logged still go away after 7 days.
+Changes are logged for 7 days, in the same file as [your data](#your-data). To turn this off, run `mm config history off`. Changes already logged still go away after 7 days.
+
+### Settings
+
+`mm config` lists your settings. They are saved in the same file as [your data](#your-data).
+
+| Setting | Choices | What it does |
+|---|---|---|
+| `dates` | `short` (default), `precise` | Show relative dates rounded down, such as `1 year ago`, or in full, such as `1 year, 2 months, 5 days ago` |
+| `finish-date` | `keep` (default), `today` | Keep a title's date when you mark it `done` or `dropped`, or change it to today. `mm done --on` works with either |
+| `history` | `on` (default), `off` | Log changes for [`mm history`](#history) |
+
+To change one, give its name and the new value, such as `mm config dates precise`. To go back to the default, use `mm config dates --reset`.
 
 ### Good to know
 
 - Dates can be `2026-12-29`, `today`, `yesterday`, `"2 days ago"`, or `none` for no date. The next change to your progress sets a date again.
 - "Last interaction" changes when your progress does, or when you set it with `mm date`, `mm done --on` or `mm add --date`. Changing only the status keeps the date. Notes keep their own dates.
-- To date titles today when you mark them `done` or `dropped`, set the environment variable `MEDIA_MEMORY_FINISH_DATE=today`. The default is `keep`. `mm done --on` works with either.
-- Relative dates are rounded down, such as `1 year ago`. Set the environment variable `MEDIA_MEMORY_DATES=precise` to see `1 year, 2 months, 5 days ago` instead.
 - Moving a book to a new chapter clears its page. Books tracked only by page use `mm at`, not `mm next`.
 
 ## Your data

@@ -20,7 +20,7 @@ from rich.table import Table
 from rich.text import Text
 from typer.core import TyperGroup
 
-from media_memory import __version__, dates, metadata
+from media_memory import __version__, dates, metadata, settings
 from media_memory import history as changelog
 from media_memory.errors import MediaMemoryError
 from media_memory.position import MediaType, Position, Status, advance, move_to
@@ -83,15 +83,19 @@ def console() -> Console:
     return Console(highlight=False)
 
 
-def print_table(entries: list[Entry], numbered: bool = False) -> None:
+def new_table() -> Table:
     # A line under the headings. Rich uses plain dashes where the terminal is not UTF-8.
-    table = Table(
+    return Table(
         box=box.SIMPLE_HEAD,
         show_edge=False,
         padding=(0, 1, 0, 0),
         pad_edge=False,
         header_style="bold",
     )
+
+
+def print_table(entries: list[Entry], numbered: bool = False) -> None:
+    table = new_table()
     if numbered:
         table.add_column("#", no_wrap=True, justify="right")
     for heading in ("Type", "Title", "Where", "Status", "Last interaction"):
@@ -216,12 +220,11 @@ def main(
         typer.Option("--version", callback=show_version, is_eager=True, help="Show the version."),
     ] = False,
 ) -> None:
-    # Report bad settings now, before a command changes anything.
-    dates.precise()
-    dates.finishing_sets_today()
-    changelog.enabled()
+    for warning in settings.old_variable_warnings():
+        typer.echo(warning, err=True)
     ctx.obj = store = Store(default_path())
     ctx.call_on_close(store.close)
+    dates.precise = store.setting(settings.DATES) == "precise"
     if ctx.invoked_subcommand is None:
         entries = store.entries()
         active = [entry for entry in entries if entry.status is Status.ACTIVE]
@@ -368,7 +371,7 @@ def done(
 ) -> None:
     """Mark a title as finished.
 
-    Its date stays the same unless you use --on or set MEDIA_MEMORY_FINISH_DATE=today.
+    Its date stays the same unless you use --on or run 'mm config finish-date today'.
     """
     set_status(ctx.obj, title, Status.DONE, on)
 
@@ -382,7 +385,7 @@ def set_status(store: Store, title: str, new_status: Status, day: str | None = N
     finished = new_status in (Status.DONE, Status.DROPPED) and new_status is not entry.status
     if day is not None:
         when = dates.parse(day)
-    elif finished and dates.finishing_sets_today():
+    elif finished and store.setting(settings.FINISH_DATE) == "today":
         when = dates.now()
     else:
         when = entry.last_interaction
@@ -505,7 +508,7 @@ def history(
 ) -> None:
     """Show what changed in the last 7 days, with the values before and after.
 
-    The newest change is at the bottom. Set MEDIA_MEMORY_HISTORY=off to stop logging changes.
+    The newest change is at the bottom. Use 'mm config history off' to stop logging.
     """
     changes = ctx.obj.history(title)
     for number, change in enumerate(changes):
@@ -515,8 +518,49 @@ def history(
     if not changes:
         about = f" to '{title}'" if title else ""
         typer.echo(f"No changes{about} in the last {changelog.DAYS} days.")
-    if not changelog.enabled():
-        typer.echo("New changes are not logged, because MEDIA_MEMORY_HISTORY is off.", err=True)
+    if ctx.obj.setting(settings.HISTORY) == "off":
+        typer.echo("New changes are not logged. Use 'mm config history on' to log them.", err=True)
+
+
+@app.command()
+def config(
+    ctx: typer.Context,
+    name: Annotated[str | None, typer.Argument(metavar="SETTING", help="Such as dates.")] = None,
+    value: Annotated[
+        str | None, typer.Argument(metavar="VALUE", help="What to change it to.")
+    ] = None,
+    reset: Annotated[bool, typer.Option("--reset", help="Go back to the default.")] = False,
+) -> None:
+    """Show or change your settings.
+
+    They are saved with your titles. Without a setting, this lists them all.
+    """
+    if reset and (name is None or value is not None):
+        raise MediaMemoryError("To reset a setting, give only its name: mm config dates --reset")
+    if name is None:
+        print_settings(ctx.obj)
+        return
+    setting = settings.find(name)
+    if reset:
+        ctx.obj.reset_setting(setting)
+    elif value is not None:
+        ctx.obj.change_setting(setting, value)
+    typer.echo(f"{setting.name}: {ctx.obj.setting(setting)}")
+
+
+def print_settings(store: Store) -> None:
+    table = new_table()
+    for heading in ("Setting", "Value", "Choices", "What it does"):
+        table.add_column(heading, no_wrap=heading != "What it does")
+    for setting in settings.SETTINGS:
+        default, *others = setting.choices
+        table.add_row(
+            Text(setting.name, style="bold"),
+            store.setting(setting),
+            ", ".join([f"{default} (default)", *others]),
+            setting.about,
+        )
+    console().print(table)
 
 
 class ExportFormat(StrEnum):
