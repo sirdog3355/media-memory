@@ -105,9 +105,10 @@ uv tool install git+https://github.com/sirdog3355/media-memory
 | `mm next severance --season` | Start the next season (`--volume` for manga and comics) |
 | `mm at dune --chapter 14 --page 212` | Set exactly where you are |
 | `mm at "blade runner" --time 1:12:30` | Save your place in a movie |
+| `mm at dune --clear` | Go back to not started, with the status `planned`. Notes and metadata stay |
 | `mm done dune` | Mark as finished. Add `--on today` or another day to change the date too |
 | `mm date dune 2026-12-29` | Change when you finished it, or last touched it |
-| `mm date dune none` | Remove the date, such as when you no longer know it |
+| `mm date dune --clear` | Remove the date, such as when you no longer know it |
 | `mm status dune paused` | Set to `planned`, `active`, `paused`, `done` or `dropped` |
 | `mm meta dune --creator "Frank Herbert" --released 1965` | Record [facts about a title](#metadata) |
 | `mm show dune` | Show one title with its metadata, groups and notes |
@@ -159,7 +160,7 @@ All of it is optional. Use these options with `mm add` or `mm meta`:
 | `--foreign-title "君の名は。"` | Its title in another language. You still find it by its main title |
 | `--isbn 978-0-441-01359-3` | Books, manga and comics only |
 
-`mm meta dune` shows what is set. To clear something, give it empty text, such as `--creator ""`.
+`mm meta dune` shows what is set. To clear something, give it empty text, such as `--creator ""`. To clear all of it, use `mm meta dune --clear`.
 
 ### History
 

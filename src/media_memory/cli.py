@@ -301,15 +301,19 @@ def at(
     issue: Issue = None,
     page: Page = None,
     time: Time = None,
+    clear: Annotated[bool, typer.Option("--clear", help="Go back to not started.")] = False,
 ) -> None:
     """Set exactly where you are."""
     entry = ctx.obj.find(title)
     changes = fields(season, episode, volume, chapter, issue, page, time)
-    if not any(value is not None for value in changes.values()):
-        raise MediaMemoryError("Say where you are, for example: mm at severance -s 2 -e 5")
-    position = move_to(entry.type, entry.position, changes)
+    if clear == any(value is not None for value in changes.values()):
+        raise MediaMemoryError(
+            "Say where you are, such as 'mm at severance -s 2 -e 5', or use only --clear."
+        )
+    position = {} if clear else move_to(entry.type, entry.position, changes)
+    new_status = Status.PLANNED if clear else Status.ACTIVE
     when = entry.last_interaction if position == entry.position else dates.now()
-    print_line(ctx.obj.update(entry, Status.ACTIVE, position, when))
+    print_line(ctx.obj.update(entry, new_status, position, when))
 
 
 def fields(season, episode, volume, chapter, issue, page, time) -> dict[str, str | None]:
@@ -341,14 +345,20 @@ def meta(
     released: Released = None,
     foreign_title: ForeignTitle = None,
     isbn: Isbn = None,
+    clear: Annotated[bool, typer.Option("--clear", help="Clear all of it.")] = False,
 ) -> None:
     """Show or change who made a title, when it came out and so on.
 
-    Give an option empty text to clear it, such as --creator "".
+    Give an option empty text to clear only that one, such as --creator "".
     """
     entry = ctx.obj.find(title)
     changes = metadata_fields(creator, released, foreign_title, isbn)
-    if any(value is not None for value in changes.values()):
+    changing = any(value is not None for value in changes.values())
+    if clear and changing:
+        raise MediaMemoryError("Use --clear on its own. It clears all the metadata.")
+    if clear:
+        entry = ctx.obj.set_metadata(entry, {})
+    elif changing:
         details = metadata.change(entry.type, entry.metadata, changes)
         entry = ctx.obj.set_metadata(entry, details)
     out = console()
@@ -397,10 +407,17 @@ def set_status(store: Store, title: str, new_status: Status, day: str | None = N
 
 
 @app.command()
-def date(ctx: typer.Context, title: Title, day: Annotated[str, typer.Argument(help=Day)]) -> None:
+def date(
+    ctx: typer.Context,
+    title: Title,
+    day: Annotated[str | None, typer.Argument(help=Day)] = None,
+    clear: Annotated[bool, typer.Option("--clear", help="Remove the date, like none.")] = False,
+) -> None:
     """Change the date of your last interaction, such as the day you finished."""
+    if clear == (day is not None):
+        raise MediaMemoryError("Give a day, such as yesterday, or use --clear to remove the date.")
     entry = ctx.obj.find(title)
-    entry = ctx.obj.update(entry, entry.status, entry.position, dates.parse(day))
+    entry = ctx.obj.update(entry, entry.status, entry.position, None if clear else dates.parse(day))
     when = dates.describe(entry.last_interaction)
     console().print(Text.assemble((entry.title, "bold"), " · ", when))
 
