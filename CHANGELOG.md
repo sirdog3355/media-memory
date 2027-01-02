@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Features
+- Go back to not started with `mm at dune --clear`, which also sets the status to `planned`. `mm date dune --clear` removes the date, and `mm meta dune --clear` removes all metadata.
+
 ### Changes
 - Source installs and Linux packages now take their release version from the Git tag.
 - Extend the MIT license copyright notice to cover 2026 and 2027.

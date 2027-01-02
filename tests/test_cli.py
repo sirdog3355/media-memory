@@ -442,6 +442,30 @@ def test_metadata(mm):
     assert "No metadata." in mm("meta", "dune")
 
 
+def test_clear(mm):
+    mm("add", "Dune", "--type", "book", "-c", "25", "-p", "300", "--creator", "Frank Herbert")
+    mm("note", "add", "dune", "Who is Irulan?")
+    for command in [
+        ("at", "dune", "-c", "0"),
+        ("meta", "dune", "--isbn", ""),
+        ("date", "dune", "today"),
+    ]:
+        mm(*command, "--clear", code=1)
+    mm("at", "dune", code=1)
+    mm("date", "dune", code=1)
+    assert "Chapter 25, Page 300" in mm("show", "dune")
+
+    assert mm("at", "dune", "--clear") == "Dune · Not started\n"
+    shown = mm("show", "dune")
+    assert "Planned" in shown and "Frank Herbert" in shown and "Who is Irulan?" in shown
+    assert "back to Chapter 25, Page 300 (active)" in mm("undo", "dune")
+
+    mm("date", "dune", "--clear")
+    assert "No date" in mm("show", "dune")
+    assert "No metadata." in mm("meta", "dune", "--clear")
+    assert "Chapter 25, Page 300" in mm("show", "dune")
+
+
 def test_bad_metadata_changes_nothing(mm):
     mm("add", "Dune", "-t", "book", "--creator", "Frank Herbert")
     before = mm("show", "dune")
